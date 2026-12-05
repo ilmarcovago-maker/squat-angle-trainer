@@ -1,9 +1,14 @@
 // SQUAT ANGLE TRAINER — Step 1: camera, scheletro, angolo ginocchio live
 import { FilesetResolver, PoseLandmarker }
-  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs";
+  from "./vendor/mediapipe/vision_bundle.mjs"; // tasks-vision 1.3.0, copia locale
 
-const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
+// Tutto servito dal repo (niente CDN): con il service worker l'app parte anche offline
+const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
+const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(e => console.warn("SW non registrato", e));
+}
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
 const SIDE_HYST = 0.1; // margine di visibilità per cambiare lato (evita sfarfallio)
 const REARM_ANGLE = 150; // sopra questo angolo: ripetizione contata + beep riarmato

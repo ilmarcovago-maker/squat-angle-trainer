@@ -1,0 +1,54 @@
+// Service worker SQUAT ANGLE TRAINER
+// - vendor/ e models/ (pesanti, versionati): cache-first
+// - tutto il resto: network-first, cache come fallback offline
+// Ad ogni rilascio incrementare VERSION (insieme a ?v= in index.html).
+const VERSION = "v9";
+const CACHE = `sat-${VERSION}`;
+const PRECACHE = [
+  "./",
+  "./index.html",
+  `./style.css?${VERSION.replace("v", "v=")}`,
+  `./app.js?${VERSION.replace("v", "v=")}`,
+  "./manifest.webmanifest",
+  "./vendor/mediapipe/vision_bundle.mjs",
+  "./vendor/mediapipe/wasm/vision_wasm_internal.js",
+  "./vendor/mediapipe/wasm/vision_wasm_internal.wasm",
+  "./models/pose_landmarker_full.task",
+];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("sat-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+
+  const heavy = url.pathname.includes("/vendor/") || url.pathname.includes("/models/");
+  if (heavy) {
+    e.respondWith(
+      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        return res;
+      }))
+    );
+  } else {
+    e.respondWith(
+      fetch(req).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        return res;
+      }).catch(() => caches.match(req).then((hit) =>
+        hit || (req.mode === "navigate" ? caches.match("./") : Response.error())))
+    );
+  }
+});
