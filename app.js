@@ -54,6 +54,12 @@ let recTimer = null;
 let audioCtx = null;
 let side = null; // "SX" | "DX": lato più vicino alla camera
 let lastVideoTime = -1;
+let frameT = 0;          // tempo esatto del frame (mediaTime) in s
+const SEG_TOL = 0.15;    // scarto frame se femore/tibia cambiano > 15% dalla mediana
+const SEG_N = 15;        // frame buoni usati per la mediana
+let segBuf = [];         // [[femorePx, tibiaPx], ...] del lato corrente
+let segBad = 0;
+let lastLeg = null;      // ultimo arto disegnato (per i frame scartati)          // frame scartati di fila
 let fpsCount = 0, fpsT0 = performance.now();
 
 function setStatus(msg) { statusEl.textContent = msg; }
@@ -91,7 +97,7 @@ async function startCamera() {
       facingMode: { ideal: "environment" },
       width:  { ideal: 1280 },
       height: { ideal: 720 },
-      frameRate: { ideal: 30 },
+      frameRate: { ideal: 60 },
     },
   });
   video.srcObject = stream;
@@ -300,7 +306,7 @@ function checkThreshold(angle, lm, idx, hipYn) {
   if (!active || angle == null) return;
   const [h, k, a] = idx;
   const hipY = (hipYn ?? lm[h].y) * canvas.height;
-  const t = video.currentTime;
+  const t = frameT;
   if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; }
   shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
   if (armed && angle <= threshold) { beep(); armed = false; }
@@ -419,9 +425,30 @@ function stopRecovery() {
 }
 
 // ---------- Loop ----------
-function processFrame() {
-  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-    lastVideoTime = video.currentTime;
+// Frame anomalo: femore o tibia (px) fuori ±15% dalla mediana recente.
+// Dopo 10 scarti di fila la mediana si azzera (l'atleta si è spostato davvero).
+function segOutlier(lm, [h, k, a]) {
+  const W = canvas.width, Hh = canvas.height;
+  const fem = Math.hypot((lm[h].x - lm[k].x) * W, (lm[h].y - lm[k].y) * Hh);
+  const tib = Math.hypot((lm[k].x - lm[a].x) * W, (lm[k].y - lm[a].y) * Hh);
+  if (segBuf.length >= 5) {
+    const mf = median(segBuf.map(x => x[0])), mt = median(segBuf.map(x => x[1]));
+    if (Math.abs(fem - mf) > SEG_TOL * mf || Math.abs(tib - mt) > SEG_TOL * mt) {
+      if (++segBad < 10) return true;
+      segBuf = [];
+    }
+  }
+  segBad = 0;
+  segBuf.push([fem, tib]);
+  if (segBuf.length > SEG_N) segBuf.shift();
+  return false;
+}
+
+function processFrame(_now, meta) {
+  const mt = meta?.mediaTime ?? video.currentTime;
+  if (video.readyState >= 2 && mt !== lastVideoTime) {
+    lastVideoTime = mt;
+    frameT = mt;
     const res = landmarker.detectForVideo(video, performance.now());
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -431,14 +458,21 @@ function processFrame() {
       const s = pickSide(lm);
       const idx = s === "SX" ? LEFT : RIGHT;
       sideEl.textContent = s;
-      const raw = kneeAngle(lm, idx);
+      if (s !== filterSide) segBuf = [];
+      let raw = kneeAngle(lm, idx);
+      const bad = raw != null && s === filterSide && segOutlier(lm, idx);
+      if (raw != null && s !== filterSide) segOutlier(lm, idx);
       if (s !== filterSide || raw == null) { angleFilter.reset(); hipFilter.reset(); filterSide = s; }
-      const t = video.currentTime;
-      const angle = raw == null ? null : angleFilter.filter(raw, t);
-      const hipYn = raw == null ? null : hipFilter.filter(lm[idx[0]].y, t);
-      if (angle != null) drawLeg(lm, idx, s, angle); // non disegna se l'arto è poco visibile
-      angEl.textContent = fmt(angle);
-      checkThreshold(angle, lm, idx, hipYn);
+      if (bad) { // frame scartato: resta l'ultimo valore buono
+        if (lastLeg) drawLeg(...lastLeg);
+      } else {
+        const t = frameT;
+        const angle = raw == null ? null : angleFilter.filter(raw, t);
+        const hipYn = raw == null ? null : hipFilter.filter(lm[idx[0]].y, t);
+        if (angle != null) { drawLeg(lm, idx, s, angle); lastLeg = [lm, idx, s, angle]; } else lastLeg = null; // non disegna se l'arto è poco visibile
+        angEl.textContent = fmt(angle);
+        checkThreshold(angle, lm, idx, hipYn);
+      }
     } else {
       angleFilter.reset(); hipFilter.reset();
       angEl.textContent = "--";
