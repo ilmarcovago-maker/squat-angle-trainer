@@ -1,5 +1,5 @@
 // SQUAT ANGLE TRAINER — Step 1: camera, scheletro, angolo ginocchio live
-import { FilesetResolver, PoseLandmarker, DrawingUtils }
+import { FilesetResolver, PoseLandmarker }
   from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs";
 
 const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
@@ -16,7 +16,6 @@ const RIGHT = [24, 26, 28];
 const video  = document.getElementById("video");
 const canvas = document.getElementById("canvas");
 const ctx    = canvas.getContext("2d");
-const draw   = new DrawingUtils(ctx);
 const angEl  = document.getElementById("ang");
 const sideEl = document.getElementById("side");
 const fpsEl  = document.getElementById("fps");
@@ -115,20 +114,53 @@ function pickSide(lm) {
 
 function fmt(a) { return a == null ? "--" : `${Math.round(a)}°`; }
 
-// ---------- Disegno ----------
-function drawLeg(lm, idx, color) {
-  const pts = idx.map(i => lm[i]);
-  if (Math.min(...pts.map(p => p.visibility ?? 0)) < MIN_VIS) return;
+// ---------- Disegno (solo arto inferiore lato camera) ----------
+const FOOT = { SX: [29, 31], DX: [30, 32] }; // tallone, punta
+const COL = "#ffcc00";
+
+function px(p) { return [p.x * canvas.width, p.y * canvas.height]; }
+
+function drawLeg(lm, idx, s, angle) {
+  const [H, K, A] = idx.map(i => px(lm[i]));
+  const u = canvas.height / 120; // spessori proporzionali alla risoluzione
+  const chain = [H, K, A];
+  const footOk = FOOT[s].every(i => (lm[i].visibility ?? 0) >= MIN_VIS);
+  const [He, Ft] = FOOT[s].map(i => px(lm[i]));
+
   ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 8;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  pts.forEach((p, i) => {
-    const x = p.x * canvas.width, y = p.y * canvas.height;
-    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-  });
-  ctx.stroke();
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+
+  // Arco dell'angolo al ginocchio (lato interno)
+  if (angle != null) {
+    const a1 = Math.atan2(H[1] - K[1], H[0] - K[0]);
+    const a2 = Math.atan2(A[1] - K[1], A[0] - K[0]);
+    let d = a2 - a1;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    const r = 6 * u;
+    ctx.beginPath();
+    ctx.moveTo(K[0], K[1]);
+    ctx.arc(K[0], K[1], r, a1, a1 + d, d < 0);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(255,204,0,0.35)";
+    ctx.fill();
+  }
+
+  // Segmenti: contorno scuro + linea colorata
+  const path = () => {
+    ctx.beginPath();
+    chain.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    if (footOk) { ctx.moveTo(A[0], A[1]); ctx.lineTo(He[0], He[1]); ctx.lineTo(Ft[0], Ft[1]); ctx.lineTo(A[0], A[1]); }
+  };
+  path(); ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 2.2 * u; ctx.stroke();
+  path(); ctx.strokeStyle = COL; ctx.lineWidth = 1.3 * u; ctx.stroke();
+
+  // Articolazioni
+  for (const [x, y] of chain) {
+    ctx.beginPath(); ctx.arc(x, y, 1.6 * u, 0, 2 * Math.PI);
+    ctx.fillStyle = "#fff"; ctx.fill();
+    ctx.lineWidth = 0.6 * u; ctx.strokeStyle = COL; ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -190,13 +222,11 @@ function processFrame() {
 
     const lm = res.landmarks?.[0];
     if (lm) {
-      draw.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: "rgba(255,255,255,0.6)", lineWidth: 3 });
-      draw.drawLandmarks(lm, { color: "#fff", radius: 3 });
       const s = pickSide(lm);
       const idx = s === "SX" ? LEFT : RIGHT;
-      drawLeg(lm, idx, "#ffcc00");
       sideEl.textContent = s;
       const angle = kneeAngle(lm, idx);
+      if (angle != null) drawLeg(lm, idx, s, angle); // non disegna se l'arto è poco visibile
       angEl.textContent = fmt(angle);
       checkThreshold(angle);
     } else {
