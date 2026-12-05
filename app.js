@@ -272,28 +272,57 @@ function saveSeries() {
   const vs = repVels.filter(v => v != null);
   const meanVel = vs.length ? Math.round(vs.reduce((s, v) => s + v, 0) / vs.length * 100) / 100 : null;
   all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
-             repVels: [...repVels], meanVel, tibiaCm });
+             repVels: [...repVels], meanVel, tibiaCm, athlete: athleteIn.value.trim() });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   renderSeries();
 }
+// ---------- Pannello: atleta, filtri, lista ----------
+const ATHLETE_KEY = "sat_athlete";
+const athleteIn = document.getElementById("athleteIn");
+const fAthlete = document.getElementById("fAthlete");
+const fDate = document.getElementById("fDate");
+athleteIn.value = localStorage.getItem(ATHLETE_KEY) || "";
+athleteIn.addEventListener("change", () => {
+  athleteIn.value = athleteIn.value.trim();
+  localStorage.setItem(ATHLETE_KEY, athleteIn.value);
+});
+fAthlete.addEventListener("change", renderSeries);
+fDate.addEventListener("change", renderSeries);
+document.getElementById("panelBtn").addEventListener("click", () =>
+  document.getElementById("sidePanel").classList.toggle("open"));
+
+function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function refreshAthleteFilter(all) {
+  const cur = fAthlete.value;
+  const names = [...new Set(all.map(s => s.athlete).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
+  fAthlete.innerHTML = '<option value="">Tutti gli atleti</option>' +
+    names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  fAthlete.value = names.includes(cur) ? cur : "";
+}
+
 function renderSeries() {
   const ul = document.getElementById("seriesList");
-  const all = loadSeries().slice().reverse();
-  ul.innerHTML = all.length ? "" : "<li>Nessuna serie salvata</li>";
-  for (const s of all) {
+  const all = loadSeries();
+  refreshAthleteFilter(all);
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const from = fDate.value === "today" ? startToday
+             : fDate.value === "7d" ? startToday - 6 * 864e5 : -Infinity;
+  const list = all.filter(s => new Date(s.ts).getTime() >= from && (!fAthlete.value || s.athlete === fAthlete.value)).reverse();
+  ul.innerHTML = list.length ? "" : "<li>Nessuna serie</li>";
+  for (const s of list) {
     const d = new Date(s.ts);
     const li = document.createElement("li");
-    li.innerHTML = `<div>${d.toLocaleDateString("it-IT")} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
-      · <b>${s.reps} rep</b> · soglia ${s.threshold}° · ${s.side ?? "--"}</div>
+    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleDateString("it-IT")} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</div>
+      <div><b>${s.reps} rep</b> · soglia ${s.threshold}° · lato ${s.side ?? "--"}${s.tibiaCm ? ` · tibia ${s.tibiaCm} cm` : ""}</div>
       <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>
       ${s.repVels ? `<div class="mins">vel (m/s): ${s.repVels.map(v => v == null ? "--" : v.toFixed(2)).join(", ")} · media <b>${s.meanVel == null ? "--" : s.meanVel.toFixed(2)}</b></div>` : ""}`;
     ul.appendChild(li);
   }
 }
-const panel = document.getElementById("seriesPanel");
-document.getElementById("listBtn").addEventListener("click", () => { renderSeries(); panel.classList.toggle("hidden"); });
-document.getElementById("closeList").addEventListener("click", () => panel.classList.add("hidden"));
+renderSeries();
 
 // ---------- Recupero ----------
 const recValEl = document.getElementById("recVal");

@@ -12,32 +12,41 @@
 </head>
 <body>
   <main id="stage">
-    <video id="video" playsinline muted autoplay></video>
-    <canvas id="canvas"></canvas>
-    <div id="hud">
-      <div class="angle"><span class="lbl" id="side">--</span><span id="ang">--</span></div>
-      <div class="angle"><span class="lbl">REP</span><span id="reps">0</span></div>
-      <div class="angle"><span class="lbl">VEL</span><span id="vel">--</span></div>
-      <div id="fps">-- fps</div>
-    </div>
-    <div id="controls">
-      <button id="thrMinus">−</button>
-      <span id="thrVal">90°</span>
-      <button id="thrPlus">+</button>
+    <section id="camWrap">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="canvas"></canvas>
+      <div id="hud">
+        <div class="angle"><span class="lbl" id="side">--</span><span id="ang">--</span></div>
+        <div class="angle"><span class="lbl">REP</span><span id="reps">0</span></div>
+        <div class="angle"><span class="lbl">VEL</span><span id="vel">--</span></div>
+        <div id="fps">-- fps</div>
+      </div>
+      <button id="panelBtn">☰</button>
+      <div id="countdown" class="hidden"></div>
+    </section>
+
+    <aside id="sidePanel">
+      <h2>Impostazioni</h2>
+      <label class="row">Atleta <input id="athleteIn" type="text" autocomplete="off" placeholder="Nome"></label>
+      <div class="row">Soglia
+        <span class="stepper"><button id="thrMinus">−</button><span id="thrVal">90°</span><button id="thrPlus">+</button></span></div>
+      <div class="row">Recupero
+        <span class="stepper"><button id="recMinus">−</button><span id="recVal">90s</span><button id="recPlus">+</button></span></div>
+      <label class="row">Tibia (cm) <input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"></label>
       <button id="sessBtn">Start</button>
-      <span class="clbl">Rec</span>
-      <button id="recMinus">−</button>
-      <span id="recVal">90s</span>
-      <button id="recPlus">+</button>
-      <span class="clbl">Tibia</span>
-      <input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"><span class="clbl" style="margin-left:4px">cm</span>
-      <button id="listBtn">Serie</button>
-    </div>
-    <div id="countdown" class="hidden"></div>
-    <div id="seriesPanel" class="hidden">
-      <div class="ph"><b>Serie salvate</b><button id="closeList">✕</button></div>
+
+      <h2>Serie</h2>
+      <div class="row filters">
+        <select id="fAthlete"><option value="">Tutti gli atleti</option></select>
+        <select id="fDate">
+          <option value="today">Oggi</option>
+          <option value="7d">Ultimi 7 giorni</option>
+          <option value="all">Tutto</option>
+        </select>
+      </div>
       <ul id="seriesList"></ul>
-    </div>
+    </aside>
+
     <div id="overlay">
       <button id="startBtn" disabled>Caricamento modello…</button>
       <p id="status"></p>
