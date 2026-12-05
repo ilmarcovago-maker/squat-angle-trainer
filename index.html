@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -26,10 +26,24 @@
         <div id="fps">-- fps</div>
       </div>
       <div id="countdown" class="hidden"></div>
+      <div id="summary" class="hidden">
+        <div class="sumBox">
+          <div class="sumHd">Fine allenamento · <span id="sumName"></span></div>
+          <div class="quad">
+            <div><b id="sumVel">--</b><span>vel. media m/s</span></div>
+            <div><b id="sumPow">--</b><span>potenza media W</span></div>
+            <div><b id="sumSer">0</b><span>serie</span></div>
+            <div><b id="sumRep">0</b><span>ripetizioni</span></div>
+          </div>
+          <button id="sumClose">Prossimo atleta</button>
+        </div>
+      </div>
     </section>
 
     <aside id="sidePanel">
       <h2>Impostazioni</h2>
+      <div class="row">Posizione iPad <button id="setupBtn">Controlla</button></div>
+      <div id="setupMsg" class="setup"></div>
       <div class="row">Atleta <button id="athBtn"><img id="athImg" class="hidden" alt=""><span id="athName">Scegli</span></button></div>
       <div id="athProf" class="prof hidden"></div>
       <button id="trainBtn">Inizia allenamento</button>
@@ -75,6 +89,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>

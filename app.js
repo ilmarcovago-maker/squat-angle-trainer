@@ -498,15 +498,33 @@ function stopTraining(nextAthlete = true) {
   stopRecovery();
   let all = [];
   try { all = JSON.parse(localStorage.getItem(TRAINS_KEY)) || []; } catch {}
-  all.push({ ...training, end: new Date().toISOString() });
+  // Resoconto: medie su tutte le ripetizioni delle serie di questo allenamento
+  const ser = loadSeries().filter(x => x.trainingId === training.id);
+  const vels = ser.flatMap(x => x.repVels || []), pows = ser.flatMap(x => x.repPows || []);
+  const sum = { series: ser.length, reps: ser.reduce((n, x) => n + x.reps, 0), meanVel: mean(vels, 2), meanPow: mean(pows, 0) };
+  all.push({ ...training, ...sum, end: new Date().toISOString() });
+  showSummary(training.athlete, sum, nextAthlete);
   try { localStorage.setItem(TRAINS_KEY, JSON.stringify(all)); } catch (e) { console.error(e); }
   training = null;
   saveTraining();
   athlete = null;
   localStorage.removeItem(ATHLETE_KEY);
   renderAthlete();
-  if (nextAthlete) { athOverlay.classList.remove("hidden"); loadRoster(false); }
 }
+const sumEl = document.getElementById("summary");
+function showSummary(name, sum, nextAthlete) {
+  document.getElementById("sumName").textContent = name || "";
+  document.getElementById("sumVel").textContent = sum.meanVel == null ? "--" : sum.meanVel.toFixed(2);
+  document.getElementById("sumPow").textContent = sum.meanPow == null ? "--" : String(sum.meanPow);
+  document.getElementById("sumSer").textContent = String(sum.series);
+  document.getElementById("sumRep").textContent = String(sum.reps);
+  sumEl.classList.remove("hidden");
+  sumEl.dataset.next = nextAthlete ? "1" : "";
+}
+document.getElementById("sumClose").addEventListener("click", () => {
+  sumEl.classList.add("hidden");
+  if (sumEl.dataset.next) { athOverlay.classList.remove("hidden"); loadRoster(false); }
+});
 function renderTraining() {
   trainBtn.textContent = training ? "Termina allenamento" : "Inizia allenamento";
   trainBtn.classList.toggle("on", !!training);
@@ -554,12 +572,10 @@ function renderSeries() {
   for (const s of list) {
     const d = new Date(s.ts);
     const li = document.createElement("li");
-    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleDateString("it-IT")} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</div>
-      <div><b>${s.reps} rep</b> · soglia ${s.threshold}° · lato ${s.side ?? "--"}${s.tibiaCm ? ` · tibia ${s.tibiaCm} cm` : ""}${s.barKg ? ` · bil. ${s.barKg} kg` : ""}${s.bodyKg ? ` · pc ${s.bodyKg} kg` : ""}</div>
-      <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>
-      ${s.repVels ? `<div class="mins">vel (m/s): ${s.repVels.map(v => v == null ? "--" : v.toFixed(2)).join(", ")} · media <b>${s.meanVel == null ? "--" : s.meanVel.toFixed(2)}</b></div>` : ""}
-      ${s.repVmax ? `<div class="mins">vel max (m/s): ${s.repVmax.map(v => v == null ? "--" : v.toFixed(2)).join(", ")}</div>` : ""}
-      ${s.repPows && s.meanPow != null ? `<div class="mins">pot (W): ${s.repPows.map(p => p == null ? "--" : p).join(", ")} · media <b>${s.meanPow}</b></div>` : ""}`;
+    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}${fDate.value === "today" ? "" : " · " + d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}</div>
+      <div class="st"><div><b>${s.reps}</b><span>rep</span></div>
+        <div><b>${s.barKg ? s.barKg : "–"}</b><span>carico kg</span></div>
+        <div><b>${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
     ul.appendChild(li);
   }
 }
@@ -595,6 +611,53 @@ function stopRecovery() {
   if (recTimer) clearInterval(recTimer);
   recTimer = null;
   cdEl.classList.add("hidden");
+}
+
+// ---------- Controllo posizione iPad (una volta, atleta in piedi di lato per 2 s) ----------
+const SETUP_KEY = "sat_setup";
+const setupMsg = document.getElementById("setupMsg");
+let setupT0 = 0, setupData = [];
+function showSetup(r) {
+  setupMsg.textContent = r ? r.txt + (r.ts ? ` · ${new Date(r.ts).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}` : "") : "";
+  setupMsg.className = "setup" + (r ? (r.ok ? " ok" : " ko") : "");
+}
+try { showSetup(JSON.parse(localStorage.getItem(SETUP_KEY))); } catch {}
+document.getElementById("setupBtn").addEventListener("click", () => {
+  if (!overlay.classList.contains("hidden")) { showSetup({ ok: false, txt: "Prima avvia la camera" }); return; }
+  setupData = []; setupT0 = performance.now();
+  showSetup({ ok: true, txt: "Atleta in piedi, di lato, fermo per 2 secondi…" });
+  setupMsg.className = "setup";
+});
+function setupCollect(lm, s) {
+  if (lm) {
+    const [h, k, a] = s === "SX" ? LEFT : RIGHT;
+    const heel = s === "SX" ? 29 : 30, toe = s === "SX" ? 31 : 32;
+    const pts = [h, k, a, heel, toe].map(i => lm[i]);
+    setupData.push({
+      vis: Math.min(...pts.map(p => p.visibility ?? 0)),
+      top: lm[h].y, bottom: Math.max(lm[heel].y, lm[toe].y, lm[a].y),
+      xmin: Math.min(...pts.map(p => p.x)), xmax: Math.max(...pts.map(p => p.x)),
+      hipDx: Math.abs(lm[23].x - lm[24].x) * canvas.width / canvas.height,
+    });
+  } else setupData.push(null);
+  if (performance.now() - setupT0 < 2000) return;
+  setupT0 = 0;
+  const ok = setupData.filter(d => d && d.vis >= MIN_VIS);
+  let r;
+  if (ok.length < setupData.length / 2) r = { ok: false, txt: "Non vedo bene la gamba: atleta intero e di lato davanti all'iPad" };
+  else {
+    const m = key => median(ok.map(d => d[key]));
+    const leg = m("bottom") - m("top"); // anca→piede in frazione dell'altezza
+    if (m("bottom") > 0.96 || m("xmin") < 0.03 || m("xmax") > 0.97 || m("top") < 0.04)
+      r = { ok: false, txt: "La gamba esce dall'inquadratura: allontana l'iPad" };
+    else if (m("hipDx") > 0.35 * leg) r = { ok: false, txt: "L'atleta non è di lato: ruotalo di 90° verso l'iPad" };
+    else if (leg > 0.6) r = { ok: false, txt: "Troppo vicino: allontana l'iPad" };
+    else if (leg < 0.25) r = { ok: false, txt: "Troppo lontano: avvicina l'iPad, la misura perde precisione" };
+    else r = { ok: true, txt: "Posizione corretta" };
+  }
+  r.ts = new Date().toISOString();
+  localStorage.setItem(SETUP_KEY, JSON.stringify(r));
+  showSetup(r);
 }
 
 // ---------- Loop ----------
@@ -636,6 +699,7 @@ function processFrame(now, meta) {
       const s = pickSide(lm);
       const idx = s === "SX" ? LEFT : RIGHT;
       sideEl.textContent = s;
+      if (setupT0) setupCollect(lm, s);
       if (s !== filterSide) segBuf = [];
       let raw = kneeAngle(lm, idx);
       const bad = raw != null && s === filterSide && segOutlier(lm, idx);
@@ -652,6 +716,7 @@ function processFrame(now, meta) {
         checkThreshold(angle, lm, idx, hipYn);
       }
     } else {
+      if (setupT0) setupCollect(null);
       angleFilter.reset(); hipFilter.reset();
       angEl.textContent = "--";
     }
