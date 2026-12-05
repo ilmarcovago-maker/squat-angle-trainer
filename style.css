@@ -17,7 +17,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .hidden { display: none !important; }
 
 /* Pannello laterale */
-#sidePanel { width: 33vw; min-width: 300px; height: 100%; overflow-y: auto; background: #e9e9ec; color: #1c1c1e; padding: 16px 18px calc(16px + env(safe-area-inset-bottom, 0)); padding-top: calc(16px + env(safe-area-inset-top, 0)); }
+#sidePanel { flex-shrink: 0; width: 33vw; min-width: 300px; height: 100%; overflow-y: auto; background: #e9e9ec; color: #1c1c1e; padding: 16px 18px calc(16px + env(safe-area-inset-bottom, 0)); padding-top: calc(16px + env(safe-area-inset-top, 0)); }
 #sidePanel h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: #6b6b70; margin: 8px 0 10px; }
 #sidePanel h2:not(:first-child) { margin-top: 22px; }
 #sidePanel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 17px; font-weight: 600; padding: 8px 0; border-bottom: 1px solid #d4d4d8; }
@@ -34,12 +34,3 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #seriesList li { background: #fff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
 #seriesList .hd { font-weight: 600; }
 #seriesList .mins { color: #6b6b70; font-size: 13px; margin-top: 3px; }
-#panelBtn { display: none; position: absolute; z-index: 6; top: calc(12px + env(safe-area-inset-top, 0)); right: 12px; font-size: 26px; width: 52px; height: 52px; border: 0; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; }
-
-/* Verticale: pannello a scomparsa */
-@media (orientation: portrait) {
-  #panelBtn { display: block; }
-  #fps { margin-right: 60px; }
-  #sidePanel { position: absolute; top: 0; right: 0; width: 85vw; min-width: 0; box-shadow: -4px 0 16px rgba(0,0,0,.4); transform: translateX(100%); transition: transform .2s; z-index: 5; }
-  #sidePanel.open { transform: none; }
-}

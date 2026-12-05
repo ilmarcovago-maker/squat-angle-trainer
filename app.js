@@ -289,8 +289,6 @@ athleteIn.addEventListener("change", () => {
 });
 fAthlete.addEventListener("change", renderSeries);
 fDate.addEventListener("change", renderSeries);
-document.getElementById("panelBtn").addEventListener("click", () =>
-  document.getElementById("sidePanel").classList.toggle("open"));
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
