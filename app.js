@@ -135,6 +135,30 @@ function pickSide(lm) {
   return side;
 }
 
+// ---------- Filtro One Euro (Casiez 2012) ----------
+// Liscia il jitter da fermo, poca latenza in movimento. t in secondi.
+class OneEuro {
+  constructor(minCutoff, beta, dCutoff = 1.0) {
+    this.minCutoff = minCutoff; this.beta = beta; this.dCutoff = dCutoff;
+    this.reset();
+  }
+  reset() { this.x = null; this.dx = 0; this.t = null; }
+  static alpha(cutoff, dt) { const r = 2 * Math.PI * cutoff * dt; return r / (r + 1); }
+  filter(x, t) {
+    if (this.x === null || t <= this.t) { this.x = x; this.t = t; this.dx = 0; return x; }
+    const dt = t - this.t;
+    const dxRaw = (x - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCutoff, dt) * (dxRaw - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cutoff, dt) * (x - this.x);
+    this.t = t;
+    return this.x;
+  }
+}
+const angleFilter = new OneEuro(1.0, 0.02);  // angolo in gradi
+const hipFilter   = new OneEuro(1.0, 5.0);   // y anca normalizzata (0-1)
+let filterSide = null;
+
 function fmt(a) { return a == null ? "--" : `${Math.round(a)}°`; }
 
 // ---------- Disegno (solo arto inferiore lato camera) ----------
@@ -272,10 +296,10 @@ function concentricVel(hipY, t) {
   return dyPx * mPerPx / dt;
 }
 
-function checkThreshold(angle, lm, idx) {
+function checkThreshold(angle, lm, idx, hipYn) {
   if (!active || angle == null) return;
   const [h, k, a] = idx;
-  const hipY = lm[h].y * canvas.height;
+  const hipY = (hipYn ?? lm[h].y) * canvas.height;
   const t = video.currentTime;
   if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; }
   shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
@@ -407,11 +431,16 @@ function processFrame() {
       const s = pickSide(lm);
       const idx = s === "SX" ? LEFT : RIGHT;
       sideEl.textContent = s;
-      const angle = kneeAngle(lm, idx);
+      const raw = kneeAngle(lm, idx);
+      if (s !== filterSide || raw == null) { angleFilter.reset(); hipFilter.reset(); filterSide = s; }
+      const t = video.currentTime;
+      const angle = raw == null ? null : angleFilter.filter(raw, t);
+      const hipYn = raw == null ? null : hipFilter.filter(lm[idx[0]].y, t);
       if (angle != null) drawLeg(lm, idx, s, angle); // non disegna se l'arto è poco visibile
       angEl.textContent = fmt(angle);
-      checkThreshold(angle, lm, idx);
+      checkThreshold(angle, lm, idx, hipYn);
     } else {
+      angleFilter.reset(); hipFilter.reset();
       angEl.textContent = "--";
     }
 
