@@ -2,7 +2,7 @@
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio incrementare VERSION (insieme a ?v= in index.html).
-const VERSION = "v18";
+const VERSION = "v19";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -47,7 +47,7 @@ self.addEventListener("fetch", (e) => {
     );
   } else {
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(req, { cache: "no-cache" }).then((res) => { // sempre verificato col server (niente pagina vecchia dalla cache HTTP)
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req).then((hit) =>

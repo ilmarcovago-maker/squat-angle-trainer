@@ -7,7 +7,13 @@ const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
 const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").catch(e => console.warn("SW non registrato", e));
+  navigator.serviceWorker.register("./sw.js").then(r => r.update()).catch(e => console.warn("SW non registrato", e));
+  // Versione nuova installata: ricarica una volta sola, così si vede subito senza chiudere l'app
+  let reloaded = false;
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadSW && !reloaded && !active && !training) { reloaded = true; location.reload(); }
+  });
 }
 // Chiede al browser di non cancellare i dati salvati (serie) in automatico
 navigator.storage?.persist?.().then(ok => console.log("Storage persistente:", ok)).catch(() => {});
