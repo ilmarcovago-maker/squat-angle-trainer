@@ -2,18 +2,6 @@
 import { FilesetResolver, PoseLandmarker }
   from "./vendor/mediapipe/vision_bundle.mjs"; // tasks-vision 1.3.0, copia locale
 
-// Pagina e codice devono essere della stessa versione: se Safari ha tenuto in cache una pagina vecchia
-// mentre il codice è nuovo, mancano elementi e l'app resterebbe bloccata. In quel caso ricarico una volta.
-const BUILD = "21";
-if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
-  if (!sessionStorage.getItem("sat_rl")) {
-    sessionStorage.setItem("sat_rl", "1");
-    location.replace(location.pathname + "?r=" + Date.now());
-  } else document.getElementById("status").textContent = "Versione non allineata: chiudi e riapri l'app";
-  throw new Error("Pagina e codice di versioni diverse");
-}
-sessionStorage.removeItem("sat_rl");
-
 // Tutto servito dal repo (niente CDN): con il service worker l'app parte anche offline
 const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
 const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
@@ -24,9 +12,32 @@ if ("serviceWorker" in navigator) {
   let reloaded = false;
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (hadSW && !reloaded && !active && !training) { reloaded = true; location.reload(); }
+    let busy = false;
+    try { busy = active || !!training; } catch {}
+    if (hadSW && !reloaded && !busy) { reloaded = true; location.reload(); }
   });
 }
+
+// Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
+// è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
+// dell'app (non le serie) e ricarica. 3°: messaggio.
+const BUILD = "22";
+if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
+  const n = Number(sessionStorage.getItem("sat_rl") || 0);
+  sessionStorage.setItem("sat_rl", String(n + 1));
+  const go = () => location.replace(location.pathname + "?r=" + Date.now());
+  document.getElementById("status").textContent = "Aggiorno l'app…";
+  if (n === 0) go();
+  else if (n === 1) {
+    Promise.all([
+      caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))),
+      navigator.serviceWorker?.getRegistrations().then(rs => Promise.all(rs.map(r => r.unregister()))),
+    ]).finally(go);
+  } else document.getElementById("status").textContent = "Versione non allineata: chiudi e riapri l'app";
+  throw new Error("Pagina e codice di versioni diverse");
+}
+sessionStorage.removeItem("sat_rl");
+
 // Chiede al browser di non cancellare i dati salvati (serie) in automatico
 navigator.storage?.persist?.().then(ok => console.log("Storage persistente:", ok)).catch(() => {});
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
@@ -257,7 +268,6 @@ sessBtn.addEventListener("click", () => {
   // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
-  if (!active && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("")); // sblocca la voce su iOS
   if (!active && !training && !startTraining()) return; // la serie parte dentro un allenamento
   active = !active;
   armed = true;
@@ -362,7 +372,6 @@ function checkThreshold(angle, lm, idx, hipYn) {
     const vm = concentricVmax();
     repVmax.push(vm == null ? null : Math.round(vm * 100) / 100);
     velEl.textContent = v == null ? "--" : v.toFixed(2);
-    if (vminTarget > 0 && v != null && v < vminTarget) speak("Più veloce");
     renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
@@ -667,7 +676,7 @@ function setRec(v) {
   recSec = Math.max(REC_MIN, Math.min(REC_MAX, v));
   recValEl.textContent = `${recSec}s`;
 }
-// ---------- Velocità minima: sotto, la voce dice "Più veloce" (0 = spenta) ----------
+// ---------- Velocità minima (0 = spenta): colora verde/rosso le velocità ----------
 const VMIN_KEY = "sat_vmin";
 const vminValEl = document.getElementById("vminVal");
 let vminTarget = Number(localStorage.getItem(VMIN_KEY)) || 0;
@@ -680,12 +689,6 @@ function setVmin(v, save = true) {
 document.getElementById("vminMinus").addEventListener("click", () => setVmin(vminTarget - 0.05));
 document.getElementById("vminPlus").addEventListener("click",  () => setVmin(vminTarget + 0.05));
 setVmin(vminTarget, false);
-function speak(txt) {
-  if (!("speechSynthesis" in window)) return;
-  const u = new SpeechSynthesisUtterance(txt);
-  u.lang = "it-IT"; u.rate = 1.05;
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
-}
 
 document.getElementById("recMinus").addEventListener("click", () => setRec(recSec - REC_STEP));
 document.getElementById("recPlus").addEventListener("click",  () => setRec(recSec + REC_STEP));
