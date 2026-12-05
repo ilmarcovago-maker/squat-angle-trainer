@@ -5,6 +5,7 @@ import { FilesetResolver, PoseLandmarker, DrawingUtils }
 const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
+const SIDE_HYST = 0.1; // margine di visibilità per cambiare lato (evita sfarfallio)
 
 // Indici BlazePose: anca, ginocchio, caviglia
 const LEFT  = [23, 25, 27];
@@ -14,14 +15,15 @@ const video  = document.getElementById("video");
 const canvas = document.getElementById("canvas");
 const ctx    = canvas.getContext("2d");
 const draw   = new DrawingUtils(ctx);
-const angLEl = document.getElementById("angL");
-const angREl = document.getElementById("angR");
+const angEl  = document.getElementById("ang");
+const sideEl = document.getElementById("side");
 const fpsEl  = document.getElementById("fps");
 const btn    = document.getElementById("startBtn");
 const overlay = document.getElementById("overlay");
 const statusEl = document.getElementById("status");
 
 let landmarker = null;
+let side = null; // "SX" | "DX": lato più vicino alla camera
 let lastVideoTime = -1;
 let fpsCount = 0, fpsT0 = performance.now();
 
@@ -93,6 +95,17 @@ function kneeAngle(lm, [h, k, a]) {
   return Math.acos(cos) * 180 / Math.PI;
 }
 
+// Lato più vicino alla camera = visibilità media anca-ginocchio-caviglia più alta.
+// Cambia lato solo se l'altro supera di SIDE_HYST.
+function meanVis(lm, idx) { return idx.reduce((s, i) => s + (lm[i].visibility ?? 0), 0) / idx.length; }
+function pickSide(lm) {
+  const vL = meanVis(lm, LEFT), vR = meanVis(lm, RIGHT);
+  if (side === null) side = vL >= vR ? "SX" : "DX";
+  else if (side === "SX" && vR > vL + SIDE_HYST) side = "DX";
+  else if (side === "DX" && vL > vR + SIDE_HYST) side = "SX";
+  return side;
+}
+
 function fmt(a) { return a == null ? "--" : `${Math.round(a)}°`; }
 
 // ---------- Disegno ----------
@@ -124,13 +137,13 @@ function processFrame() {
     if (lm) {
       draw.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: "rgba(255,255,255,0.6)", lineWidth: 3 });
       draw.drawLandmarks(lm, { color: "#fff", radius: 3 });
-      drawLeg(lm, LEFT,  "#00e0ff");
-      drawLeg(lm, RIGHT, "#ffcc00");
-      angLEl.textContent = fmt(kneeAngle(lm, LEFT));
-      angREl.textContent = fmt(kneeAngle(lm, RIGHT));
+      const s = pickSide(lm);
+      const idx = s === "SX" ? LEFT : RIGHT;
+      drawLeg(lm, idx, "#ffcc00");
+      sideEl.textContent = s;
+      angEl.textContent = fmt(kneeAngle(lm, idx));
     } else {
-      angLEl.textContent = "--";
-      angREl.textContent = "--";
+      angEl.textContent = "--";
     }
 
     fpsCount++;
