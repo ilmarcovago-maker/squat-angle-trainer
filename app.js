@@ -239,6 +239,7 @@ sessBtn.addEventListener("click", () => {
   // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
+  if (!active && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("")); // sblocca la voce su iOS
   if (!active && !training && !startTraining()) return; // la serie parte dentro un allenamento
   active = !active;
   armed = true;
@@ -341,6 +342,7 @@ function checkThreshold(angle, lm, idx, hipYn) {
     const vm = concentricVmax();
     repVmax.push(vm == null ? null : Math.round(vm * 100) / 100);
     velEl.textContent = v == null ? "--" : v.toFixed(2);
+    if (vminTarget > 0 && v != null && v < vminTarget) speak("Più veloce");
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
@@ -421,6 +423,7 @@ function selectAthlete(g) {
   localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
   const pr = loadProfile();
   if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; localStorage.setItem(TIBIA_KEY, String(tibiaCm)); }
+  if (pr.vminTarget != null) setVmin(pr.vminTarget, false);
   renderAthlete();
   athOverlay.classList.add("hidden");
 }
@@ -588,6 +591,26 @@ function setRec(v) {
   recSec = Math.max(REC_MIN, Math.min(REC_MAX, v));
   recValEl.textContent = `${recSec}s`;
 }
+// ---------- Velocità minima: sotto, la voce dice "Più veloce" (0 = spenta) ----------
+const VMIN_KEY = "sat_vmin";
+const vminValEl = document.getElementById("vminVal");
+let vminTarget = Number(localStorage.getItem(VMIN_KEY)) || 0;
+function setVmin(v, save = true) {
+  vminTarget = Math.round(Math.max(0, Math.min(2, v)) * 100) / 100;
+  vminValEl.textContent = vminTarget ? vminTarget.toFixed(2) : "off";
+  localStorage.setItem(VMIN_KEY, String(vminTarget));
+  if (save) saveProfile({ vminTarget });
+}
+document.getElementById("vminMinus").addEventListener("click", () => setVmin(vminTarget - 0.05));
+document.getElementById("vminPlus").addEventListener("click",  () => setVmin(vminTarget + 0.05));
+setVmin(vminTarget, false);
+function speak(txt) {
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(txt);
+  u.lang = "it-IT"; u.rate = 1.05;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
 document.getElementById("recMinus").addEventListener("click", () => setRec(recSec - REC_STEP));
 document.getElementById("recPlus").addEventListener("click",  () => setRec(recSec + REC_STEP));
 
