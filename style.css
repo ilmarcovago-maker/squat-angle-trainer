@@ -54,3 +54,6 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .tile img, .tile .noimg { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; background: #ddd; }
 .tile .noimg { display: flex; align-items: center; justify-content: center; font-size: 34px; color: #888; }
 .tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#trainBtn { width: 100%; margin-top: 10px; font-size: 18px; padding: 12px; border: 0; border-radius: 12px; background: #1c1c1e; color: #fff; font-weight: 700; }
+#trainBtn.on { background: #fff; color: #e30613; border: 2px solid #e30613; }
+#trainInfo { text-align: center; font-weight: 600; color: #1c1c1e; }

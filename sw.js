@@ -2,7 +2,7 @@
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio incrementare VERSION (insieme a ?v= in index.html).
-const VERSION = "v15";
+const VERSION = "v16";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",

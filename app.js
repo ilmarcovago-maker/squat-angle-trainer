@@ -239,6 +239,7 @@ sessBtn.addEventListener("click", () => {
   // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
+  if (!active && !training && !startTraining()) return; // la serie parte dentro un allenamento
   active = !active;
   armed = true;
   if (active) {
@@ -363,11 +364,12 @@ function saveSeries() {
   const all = loadSeries();
   const meanVel = mean(repVels, 2);
   all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
-             repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null,
+             repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null, trainingId: training?.id ?? null,
              repVmax: [...repVmax], maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
              bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
+  if (training) { training.series++; training.reps += reps; saveTraining(); }
   // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
   const pr = loadProfile();
   const vms = repVmax.filter(x => x != null);
@@ -414,6 +416,7 @@ function renderAthlete() {
   athProf.classList.toggle("hidden", !bits.length);
 }
 function selectAthlete(g) {
+  if (training && training.athleteId !== g.id) stopTraining(false); // cambio atleta = chiude il suo allenamento
   athlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
   localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
   const pr = loadProfile();
@@ -473,11 +476,58 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
     loadRoster(true);
   } catch (e) { athMsg.textContent = "MV Performance non raggiungibile (" + e.message + ")"; }
 });
+// ---------- Allenamento: Start/Stop per atleta, contiene le serie ----------
+const TRAIN_KEY = "sat_training", TRAINS_KEY = "sat_trainings";
+const trainBtn = document.getElementById("trainBtn"), trainInfo = document.getElementById("trainInfo");
+let training = null; // { id, athleteId, athlete, start, series, reps }
+try { training = JSON.parse(localStorage.getItem(TRAIN_KEY)); } catch {}
+let trainTick = null;
+function saveTraining() {
+  if (training) localStorage.setItem(TRAIN_KEY, JSON.stringify(training)); else localStorage.removeItem(TRAIN_KEY);
+  renderTraining();
+}
+function startTraining() {
+  if (!athlete) { athOverlay.classList.remove("hidden"); loadRoster(false); return false; }
+  training = { id: Date.now(), athleteId: athlete.id, athlete: athlete.cognome, start: new Date().toISOString(), series: 0, reps: 0 };
+  saveTraining();
+  return true;
+}
+function stopTraining(nextAthlete = true) {
+  if (!training) return;
+  if (active) sessBtn.click(); // chiude e salva la serie in corso
+  stopRecovery();
+  let all = [];
+  try { all = JSON.parse(localStorage.getItem(TRAINS_KEY)) || []; } catch {}
+  all.push({ ...training, end: new Date().toISOString() });
+  try { localStorage.setItem(TRAINS_KEY, JSON.stringify(all)); } catch (e) { console.error(e); }
+  training = null;
+  saveTraining();
+  athlete = null;
+  localStorage.removeItem(ATHLETE_KEY);
+  renderAthlete();
+  if (nextAthlete) { athOverlay.classList.remove("hidden"); loadRoster(false); }
+}
+function renderTraining() {
+  trainBtn.textContent = training ? "Termina allenamento" : "Inizia allenamento";
+  trainBtn.classList.toggle("on", !!training);
+  clearInterval(trainTick); trainTick = null;
+  trainInfo.classList.toggle("hidden", !training);
+  if (!training) return;
+  const upd = () => {
+    const sec = Math.max(0, Math.round((Date.now() - new Date(training.start).getTime()) / 1000));
+    const mm = String(Math.floor(sec / 60)).padStart(2, "0"), ss = String(sec % 60).padStart(2, "0");
+    trainInfo.textContent = `${training.athlete} · ${mm}:${ss} · ${training.series} serie · ${training.reps} rep`;
+  };
+  upd(); trainTick = setInterval(upd, 1000);
+}
+trainBtn.addEventListener("click", () => { if (training) stopTraining(); else startTraining(); });
+
 athBtn.addEventListener("click", () => { athOverlay.classList.remove("hidden"); loadRoster(false); });
 document.getElementById("athClose").addEventListener("click", () => athOverlay.classList.add("hidden"));
 document.getElementById("athReload").addEventListener("click", () => loadRoster(true));
 if (athlete) { const pr = loadProfile(); if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; } }
 renderAthlete();
+renderTraining();
 fAthlete.addEventListener("change", renderSeries);
 fDate.addEventListener("change", renderSeries);
 
