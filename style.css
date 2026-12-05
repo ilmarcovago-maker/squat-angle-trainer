@@ -22,7 +22,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #sidePanel h2:not(:first-child) { margin-top: 22px; }
 #sidePanel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 17px; font-weight: 600; padding: 8px 0; border-bottom: 1px solid #d4d4d8; }
 #sidePanel input, #sidePanel select { font-size: 17px; padding: 8px 10px; border: 1px solid #c7c7cc; border-radius: 8px; background: #fff; color: #1c1c1e; }
-#athleteIn { width: 60%; }
+
 #tibiaIn, #bodyIn, #barIn { width: 80px; text-align: center; }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { font-size: 24px; width: 48px; height: 44px; border: 0; border-radius: 8px; background: #fff; color: #1c1c1e; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
@@ -34,3 +34,23 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #seriesList li { background: #fff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
 #seriesList .hd { font-weight: 600; }
 #seriesList .mins { color: #6b6b70; font-size: 13px; margin-top: 3px; }
+
+/* Atleta: pulsante + mosaico */
+#athBtn { display: flex; align-items: center; gap: 10px; max-width: 65%; font-size: 17px; font-weight: 700; padding: 6px 12px 6px 6px; border: 1px solid #c7c7cc; border-radius: 26px; background: #fff; color: #1c1c1e; }
+#athImg { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #ddd; }
+#athName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sidePanel .prof { font-size: 14px; color: #6b6b70; padding: 6px 0; }
+#athOverlay { position: fixed; inset: 0; z-index: 20; background: #f2f2f5; color: #1c1c1e; overflow-y: auto; padding: calc(16px + env(safe-area-inset-top, 0)) 20px 24px; }
+.athHd { display: flex; align-items: center; gap: 12px; }
+.athHd h2 { flex: 1; font-size: 24px; }
+.athHd button, #mvLoginBtn { font-size: 17px; font-weight: 600; padding: 10px 16px; border: 0; border-radius: 10px; background: #fff; color: #1c1c1e; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+#mvLogin { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+#mvLogin input { font-size: 17px; padding: 10px 12px; border: 1px solid #c7c7cc; border-radius: 10px; }
+#mvLoginBtn { background: #e30613; color: #fff; }
+#athMsg { margin-top: 12px; color: #6b6b70; font-size: 15px; }
+#athGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; margin-top: 12px; }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px; border: 2px solid transparent; border-radius: 14px; background: #fff; color: #1c1c1e; font-size: 16px; font-weight: 700; }
+.tile.sel { border-color: #e30613; }
+.tile img, .tile .noimg { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; background: #ddd; }
+.tile .noimg { display: flex; align-items: center; justify-content: center; font-size: 34px; color: #888; }
+.tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

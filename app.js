@@ -44,6 +44,9 @@ let repMins = [];      // angolo minimo di ogni ripetizione
 let repVels = [];      // velocità media concentrica di ogni ripetizione (m/s)
 let bottom = null;     // { t, hipY } al punto più basso della ripetizione in corso
 let shankPx = [];      // lunghezze ginocchio-caviglia (px) durante la concentrica
+let concPts = [];      // [t, hipY px] dal punto più basso: per la velocità massima
+let repVmax = [];      // velocità massima concentrica di ogni ripetizione (m/s, media su 0,1 s)
+const VMAX_WIN = 0.1;  // finestra (s) della velocità massima
 let tibiaCm = Number(localStorage.getItem(TIBIA_KEY)) || 40;
 let repPows = [];      // potenza media concentrica di ogni ripetizione (W)
 let bodyKg = Number(localStorage.getItem(BODY_KEY)) || 0;
@@ -237,7 +240,7 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; repVels = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
+    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
   } else {
@@ -271,7 +274,7 @@ const tibiaIn = document.getElementById("tibiaIn");
 tibiaIn.value = tibiaCm;
 tibiaIn.addEventListener("change", () => {
   const v = Number(tibiaIn.value);
-  if (v >= 20 && v <= 70) { tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); }
+  if (v >= 20 && v <= 70) { tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); saveProfile({ tibiaCm: v }); }
   else tibiaIn.value = tibiaCm;
 });
 // Potenza media concentrica = (bilanciere + peso corporeo) × g × velocità media
@@ -301,13 +304,28 @@ function concentricVel(hipY, t) {
   const mPerPx = (tibiaCm / 100) / median(shankPx);
   return dyPx * mPerPx / dt;
 }
+// Velocità massima: miglior salita dell'anca su una finestra di 0,1 s (frame per frame è troppo instabile)
+function concentricVmax() {
+  if (concPts.length < 3 || shankPx.length < 3) return null;
+  const mPerPx = (tibiaCm / 100) / median(shankPx);
+  let best = null;
+  for (let i = 1, j = 0; i < concPts.length; i++) {
+    while (j < i - 1 && concPts[i][0] - concPts[j + 1][0] >= VMAX_WIN) j++;
+    const dt = concPts[i][0] - concPts[j][0];
+    if (dt < VMAX_WIN * 0.8) continue;
+    const v = (concPts[j][1] - concPts[i][1]) * mPerPx / dt;
+    if (best == null || v > best) best = v;
+  }
+  return best != null && best > 0 ? best : null;
+}
 
 function checkThreshold(angle, lm, idx, hipYn) {
   if (!active || angle == null) return;
   const [h, k, a] = idx;
   const hipY = (hipYn ?? lm[h].y) * canvas.height;
   const t = frameT;
-  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; }
+  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; concPts = []; }
+  concPts.push([t, hipY]);
   shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
   if (armed && angle <= threshold) { beep(); armed = false; }
   else if (!armed && angle >= REARM_ANGLE) {
@@ -316,11 +334,13 @@ function checkThreshold(angle, lm, idx, hipYn) {
     repMins.push(Math.round(curMin));
     const v = concentricVel(hipY, t);
     repVels.push(v == null ? null : Math.round(v * 100) / 100);
+    const vm = concentricVmax();
+    repVmax.push(vm == null ? null : Math.round(vm * 100) / 100);
     velEl.textContent = v == null ? "--" : v.toFixed(2);
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
-    curMin = Infinity; bottom = null; shankPx = [];
+    curMin = Infinity; bottom = null; shankPx = []; concPts = [];
     repsEl.textContent = String(reps);
   }
 }
@@ -340,22 +360,121 @@ function saveSeries() {
   const all = loadSeries();
   const meanVel = mean(repVels, 2);
   all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
-             repVels: [...repVels], meanVel, tibiaCm, athlete: athleteIn.value.trim(),
+             repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null,
+             repVmax: [...repVmax], maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
              bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
+  // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
+  const pr = loadProfile();
+  const vms = repVmax.filter(x => x != null);
+  saveProfile({ tibiaCm,
+    minAng: Math.min(pr.minAng ?? Infinity, ...repMins),
+    vmax: vms.length ? Math.max(pr.vmax ?? 0, ...vms) : pr.vmax ?? null });
   renderSeries();
 }
 // ---------- Pannello: atleta, filtri, lista ----------
 const ATHLETE_KEY = "sat_athlete";
-const athleteIn = document.getElementById("athleteIn");
 const fAthlete = document.getElementById("fAthlete");
 const fDate = document.getElementById("fDate");
-athleteIn.value = localStorage.getItem(ATHLETE_KEY) || "";
-athleteIn.addEventListener("change", () => {
-  athleteIn.value = athleteIn.value.trim();
-  localStorage.setItem(ATHLETE_KEY, athleteIn.value);
+
+// ---------- Atleta: mosaico dalla rosa di MV Performance ----------
+const MV_API = "https://mv-performance-2.onrender.com";
+const TOKEN_KEY = "sat_mv_token", ROSTER_KEY = "sat_roster", PROFILES_KEY = "sat_profiles";
+const athBtn = document.getElementById("athBtn"), athImg = document.getElementById("athImg");
+const athName = document.getElementById("athName"), athProf = document.getElementById("athProf");
+const athOverlay = document.getElementById("athOverlay"), athGrid = document.getElementById("athGrid");
+const mvLogin = document.getElementById("mvLogin"), athMsg = document.getElementById("athMsg");
+let athlete = null; // { id, cognome, nome, foto }
+try { const a = JSON.parse(localStorage.getItem(ATHLETE_KEY)); if (a && typeof a === "object") athlete = a; } catch {}
+
+function fotoUrl(p) { return !p ? "" : p.startsWith("http") ? p : MV_API + p; }
+function loadProfiles() { try { return JSON.parse(localStorage.getItem(PROFILES_KEY)) || {}; } catch { return {}; } }
+function loadProfile() { return athlete?.id != null ? loadProfiles()[athlete.id] || {} : {}; }
+function saveProfile(patch) {
+  if (athlete?.id == null) return;
+  const all = loadProfiles();
+  all[athlete.id] = { ...(all[athlete.id] || {}), ...patch };
+  try { localStorage.setItem(PROFILES_KEY, JSON.stringify(all)); } catch (e) { console.error(e); }
+  renderAthlete();
+}
+function renderAthlete() {
+  athName.textContent = athlete ? athlete.cognome : "Scegli";
+  const f = athlete && fotoUrl(athlete.foto);
+  athImg.classList.toggle("hidden", !f);
+  if (f) athImg.src = f;
+  const pr = loadProfile();
+  const bits = [];
+  if (pr.minAng != null && isFinite(pr.minAng)) bits.push(`angolo min ${pr.minAng}°`);
+  if (pr.vmax != null) bits.push(`vel max ${pr.vmax.toFixed(2)} m/s`);
+  athProf.textContent = bits.length ? "Record: " + bits.join(" · ") : "";
+  athProf.classList.toggle("hidden", !bits.length);
+}
+function selectAthlete(g) {
+  athlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
+  localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
+  const pr = loadProfile();
+  if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; localStorage.setItem(TIBIA_KEY, String(tibiaCm)); }
+  renderAthlete();
+  athOverlay.classList.add("hidden");
+}
+function renderGrid(list) {
+  athGrid.innerHTML = "";
+  const sorted = [...list].sort((a, b) => (a.cognome || "").localeCompare(b.cognome || "", "it"));
+  for (const g of sorted) {
+    const b = document.createElement("button");
+    b.className = "tile" + (athlete?.id === g.id ? " sel" : "");
+    const f = fotoUrl(g.foto);
+    b.innerHTML = (f ? `<img src="${esc(f)}" alt="">` : `<div class="noimg">${esc((g.cognome || "?")[0])}</div>`) +
+      `<span>${esc(g.cognome || g.nickname || "")}</span>`;
+    b.addEventListener("click", () => selectAthlete(g));
+    athGrid.appendChild(b);
+  }
+}
+function showLogin(msg) {
+  mvLogin.classList.remove("hidden");
+  athMsg.textContent = msg || "Accedi con le credenziali di MV Performance";
+}
+async function loadRoster(force) {
+  const cached = (() => { try { return JSON.parse(localStorage.getItem(ROSTER_KEY)) || []; } catch { return []; } })();
+  if (cached.length) renderGrid(cached);
+  if (cached.length && !force) return;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) { showLogin(); return; }
+  athMsg.textContent = "Carico la rosa…";
+  try {
+    const r = await fetch(MV_API + "/giocatori/roster", { headers: { Authorization: "Bearer " + token } });
+    if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); showLogin("Accesso scaduto, rientra"); return; }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const list = await r.json();
+    localStorage.setItem(ROSTER_KEY, JSON.stringify(list));
+    renderGrid(list);
+    mvLogin.classList.add("hidden");
+    athMsg.textContent = "";
+  } catch (e) {
+    athMsg.textContent = cached.length ? "Senza rete: rosa salvata" : "Rosa non raggiungibile (" + e.message + ")";
+  }
+}
+document.getElementById("mvLoginBtn").addEventListener("click", async () => {
+  const username = document.getElementById("mvUser").value.trim();
+  const password = document.getElementById("mvPass").value;
+  if (!username || !password) return;
+  athMsg.textContent = "Accesso…";
+  try {
+    const r = await fetch(MV_API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                  body: JSON.stringify({ username, password }) });
+    if (!r.ok) { athMsg.textContent = "Utente o password errati"; return; }
+    localStorage.setItem(TOKEN_KEY, (await r.json()).token);
+    document.getElementById("mvPass").value = "";
+    mvLogin.classList.add("hidden");
+    loadRoster(true);
+  } catch (e) { athMsg.textContent = "MV Performance non raggiungibile (" + e.message + ")"; }
 });
+athBtn.addEventListener("click", () => { athOverlay.classList.remove("hidden"); loadRoster(false); });
+document.getElementById("athClose").addEventListener("click", () => athOverlay.classList.add("hidden"));
+document.getElementById("athReload").addEventListener("click", () => loadRoster(true));
+if (athlete) { const pr = loadProfile(); if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; } }
+renderAthlete();
 fAthlete.addEventListener("change", renderSeries);
 fDate.addEventListener("change", renderSeries);
 
@@ -386,6 +505,7 @@ function renderSeries() {
       <div><b>${s.reps} rep</b> · soglia ${s.threshold}° · lato ${s.side ?? "--"}${s.tibiaCm ? ` · tibia ${s.tibiaCm} cm` : ""}${s.barKg ? ` · bil. ${s.barKg} kg` : ""}${s.bodyKg ? ` · pc ${s.bodyKg} kg` : ""}</div>
       <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>
       ${s.repVels ? `<div class="mins">vel (m/s): ${s.repVels.map(v => v == null ? "--" : v.toFixed(2)).join(", ")} · media <b>${s.meanVel == null ? "--" : s.meanVel.toFixed(2)}</b></div>` : ""}
+      ${s.repVmax ? `<div class="mins">vel max (m/s): ${s.repVmax.map(v => v == null ? "--" : v.toFixed(2)).join(", ")}</div>` : ""}
       ${s.repPows && s.meanPow != null ? `<div class="mins">pot (W): ${s.repPows.map(p => p == null ? "--" : p).join(", ")} · media <b>${s.meanPow}</b></div>` : ""}`;
     ul.appendChild(li);
   }

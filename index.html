@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -30,7 +30,8 @@
 
     <aside id="sidePanel">
       <h2>Impostazioni</h2>
-      <label class="row">Atleta <input id="athleteIn" type="text" autocomplete="off" placeholder="Nome"></label>
+      <div class="row">Atleta <button id="athBtn"><img id="athImg" class="hidden" alt=""><span id="athName">Scegli</span></button></div>
+      <div id="athProf" class="prof hidden"></div>
       <div class="row">Soglia
         <span class="stepper"><button id="thrMinus">−</button><span id="thrVal">90°</span><button id="thrPlus">+</button></span></div>
       <div class="row">Recupero
@@ -52,11 +53,26 @@
       <ul id="seriesList"></ul>
     </aside>
 
+    <div id="athOverlay" class="hidden">
+      <div class="athHd">
+        <h2>Scegli l'atleta</h2>
+        <button id="athReload">Aggiorna rosa</button>
+        <button id="athClose">Chiudi</button>
+      </div>
+      <div id="mvLogin" class="hidden">
+        <input id="mvUser" type="text" autocomplete="username" autocapitalize="none" placeholder="Utente MV">
+        <input id="mvPass" type="password" autocomplete="current-password" placeholder="Password">
+        <button id="mvLoginBtn">Accedi</button>
+      </div>
+      <p id="athMsg"></p>
+      <div id="athGrid"></div>
+    </div>
+
     <div id="overlay">
       <button id="startBtn" disabled>Caricamento modello…</button>
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=13"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>
