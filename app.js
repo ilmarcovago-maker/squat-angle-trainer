@@ -6,7 +6,7 @@ const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wa
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
 const SIDE_HYST = 0.1;
-const REARM_ANGLE = 160; // il beep si riarma sopra questo angolo
+const REARM_ANGLE = 150; // sopra questo angolo: ripetizione contata + beep riarmato
 const THR_STEP = 5, THR_MIN = 30, THR_MAX = 170; // margine di visibilità per cambiare lato (evita sfarfallio)
 
 // Indici BlazePose: anca, ginocchio, caviglia
@@ -28,6 +28,7 @@ let landmarker = null;
 let threshold = 90;   // soglia beep (°)
 let active = false;   // sessione Start/Stop
 let armed = true;     // true = può suonare alla prossima discesa
+let reps = 0;
 let audioCtx = null;
 let side = null; // "SX" | "DX": lato più vicino alla camera
 let lastVideoTime = -1;
@@ -134,6 +135,7 @@ function drawLeg(lm, idx, color) {
 // ---------- Sessione: soglia + beep ----------
 const thrValEl = document.getElementById("thrVal");
 const sessBtn  = document.getElementById("sessBtn");
+const repsEl   = document.getElementById("reps");
 
 function setThreshold(v) {
   threshold = Math.max(THR_MIN, Math.min(THR_MAX, v));
@@ -148,6 +150,7 @@ sessBtn.addEventListener("click", () => {
   if (audioCtx.state === "suspended") audioCtx.resume();
   active = !active;
   armed = true;
+  if (active) { reps = 0; repsEl.textContent = "0"; }
   sessBtn.textContent = active ? "Stop" : "Start";
   sessBtn.classList.toggle("on", active);
 });
@@ -170,7 +173,11 @@ function beep() {
 function checkThreshold(angle) {
   if (!active || angle == null) return;
   if (armed && angle <= threshold) { beep(); armed = false; }
-  else if (!armed && angle >= REARM_ANGLE) { armed = true; }
+  else if (!armed && angle >= REARM_ANGLE) {
+    armed = true;
+    reps++;
+    repsEl.textContent = String(reps);
+  }
 }
 
 // ---------- Loop ----------
