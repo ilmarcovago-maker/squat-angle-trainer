@@ -23,7 +23,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #sidePanel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 17px; font-weight: 600; padding: 8px 0; border-bottom: 1px solid #d4d4d8; }
 #sidePanel input, #sidePanel select { font-size: 17px; padding: 8px 10px; border: 1px solid #c7c7cc; border-radius: 8px; background: #fff; color: #1c1c1e; }
 #athleteIn { width: 60%; }
-#tibiaIn { width: 80px; text-align: center; }
+#tibiaIn, #bodyIn, #barIn { width: 80px; text-align: center; }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { font-size: 24px; width: 48px; height: 44px; border: 0; border-radius: 8px; background: #fff; color: #1c1c1e; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 #thrVal, #recVal { font-size: 22px; font-weight: 700; min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }

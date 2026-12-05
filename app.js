@@ -5,12 +5,14 @@ import { FilesetResolver, PoseLandmarker }
 const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
-const SIDE_HYST = 0.1;
+const SIDE_HYST = 0.1; // margine di visibilità per cambiare lato (evita sfarfallio)
 const REARM_ANGLE = 150; // sopra questo angolo: ripetizione contata + beep riarmato
 const THR_STEP = 5, THR_MIN = 30, THR_MAX = 170;
 const REC_STEP = 15, REC_MIN = 15, REC_MAX = 600;
 const STORE_KEY = "sat_series";
-const TIBIA_KEY = "sat_tibia_cm"; // margine di visibilità per cambiare lato (evita sfarfallio)
+const TIBIA_KEY = "sat_tibia_cm";
+const BODY_KEY = "sat_body_kg", BAR_KEY = "sat_bar_kg";
+const G = 9.81;
 
 // Indici BlazePose: anca, ginocchio, caviglia
 const LEFT  = [23, 25, 27];
@@ -36,6 +38,9 @@ let repVels = [];      // velocità media concentrica di ogni ripetizione (m/s)
 let bottom = null;     // { t, hipY } al punto più basso della ripetizione in corso
 let shankPx = [];      // lunghezze ginocchio-caviglia (px) durante la concentrica
 let tibiaCm = Number(localStorage.getItem(TIBIA_KEY)) || 40;
+let repPows = [];      // potenza media concentrica di ogni ripetizione (W)
+let bodyKg = Number(localStorage.getItem(BODY_KEY)) || 0;
+let barKg  = Number(localStorage.getItem(BAR_KEY)) || 0;
 let curMin = Infinity; // minimo della ripetizione in corso
 let recSec = 90;       // recupero impostato (s)
 let recTimer = null;
@@ -195,7 +200,7 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; repVels = []; curMin = Infinity; bottom = null; shankPx = [];
+    reps = 0; repMins = []; repVels = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
   } else {
@@ -232,6 +237,24 @@ tibiaIn.addEventListener("change", () => {
   if (v >= 20 && v <= 70) { tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); }
   else tibiaIn.value = tibiaCm;
 });
+// Potenza media concentrica = (bilanciere + peso corporeo) × g × velocità media
+const powEl = document.getElementById("pow");
+function bindKg(id, key, get, set, max) {
+  const el = document.getElementById(id);
+  el.value = get();
+  el.addEventListener("change", () => {
+    const v = Number(el.value);
+    if (v >= 0 && v <= max) { set(v); localStorage.setItem(key, String(v)); }
+    else el.value = get();
+  });
+}
+bindKg("bodyIn", BODY_KEY, () => bodyKg, v => bodyKg = v, 200);
+bindKg("barIn",  BAR_KEY,  () => barKg,  v => barKg = v, 400);
+function powerOf(v) {
+  const m = bodyKg + barKg;
+  return v == null || m <= 0 ? null : m * G * v;
+}
+
 function median(a) { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
 function concentricVel(hipY, t) {
   if (!bottom || shankPx.length < 3) return null;
@@ -257,22 +280,31 @@ function checkThreshold(angle, lm, idx) {
     const v = concentricVel(hipY, t);
     repVels.push(v == null ? null : Math.round(v * 100) / 100);
     velEl.textContent = v == null ? "--" : v.toFixed(2);
+    const p = powerOf(v);
+    repPows.push(p == null ? null : Math.round(p));
+    powEl.textContent = p == null ? "--" : String(Math.round(p));
     curMin = Infinity; bottom = null; shankPx = [];
     repsEl.textContent = String(reps);
   }
 }
 
 // ---------- Salvataggio serie (localStorage) ----------
+function mean(arr, dec) {
+  const v = arr.filter(x => x != null);
+  if (!v.length) return null;
+  const k = 10 ** dec;
+  return Math.round(v.reduce((s, x) => s + x, 0) / v.length * k) / k;
+}
 function loadSeries() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
 }
 function saveSeries() {
   if (reps === 0) return; // niente serie vuote
   const all = loadSeries();
-  const vs = repVels.filter(v => v != null);
-  const meanVel = vs.length ? Math.round(vs.reduce((s, v) => s + v, 0) / vs.length * 100) / 100 : null;
+  const meanVel = mean(repVels, 2);
   all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
-             repVels: [...repVels], meanVel, tibiaCm, athlete: athleteIn.value.trim() });
+             repVels: [...repVels], meanVel, tibiaCm, athlete: athleteIn.value.trim(),
+             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   renderSeries();
@@ -314,9 +346,10 @@ function renderSeries() {
     const d = new Date(s.ts);
     const li = document.createElement("li");
     li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleDateString("it-IT")} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</div>
-      <div><b>${s.reps} rep</b> · soglia ${s.threshold}° · lato ${s.side ?? "--"}${s.tibiaCm ? ` · tibia ${s.tibiaCm} cm` : ""}</div>
+      <div><b>${s.reps} rep</b> · soglia ${s.threshold}° · lato ${s.side ?? "--"}${s.tibiaCm ? ` · tibia ${s.tibiaCm} cm` : ""}${s.barKg ? ` · bil. ${s.barKg} kg` : ""}${s.bodyKg ? ` · pc ${s.bodyKg} kg` : ""}</div>
       <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>
-      ${s.repVels ? `<div class="mins">vel (m/s): ${s.repVels.map(v => v == null ? "--" : v.toFixed(2)).join(", ")} · media <b>${s.meanVel == null ? "--" : s.meanVel.toFixed(2)}</b></div>` : ""}`;
+      ${s.repVels ? `<div class="mins">vel (m/s): ${s.repVels.map(v => v == null ? "--" : v.toFixed(2)).join(", ")} · media <b>${s.meanVel == null ? "--" : s.meanVel.toFixed(2)}</b></div>` : ""}
+      ${s.repPows && s.meanPow != null ? `<div class="mins">pot (W): ${s.repPows.map(p => p == null ? "--" : p).join(", ")} · media <b>${s.meanPow}</b></div>` : ""}`;
     ul.appendChild(li);
   }
 }
