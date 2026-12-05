@@ -9,6 +9,8 @@ const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url)
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(e => console.warn("SW non registrato", e));
 }
+// Chiede al browser di non cancellare i dati salvati (serie) in automatico
+navigator.storage?.persist?.().then(ok => console.log("Storage persistente:", ok)).catch(() => {});
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
 const SIDE_HYST = 0.1; // margine di visibilità per cambiare lato (evita sfarfallio)
 const REARM_ANGLE = 150; // sopra questo angolo: ripetizione contata + beep riarmato

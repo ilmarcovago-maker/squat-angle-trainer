@@ -2,7 +2,7 @@
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio incrementare VERSION (insieme a ?v= in index.html).
-const VERSION = "v9";
+const VERSION = "v10";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -10,6 +10,9 @@ const PRECACHE = [
   `./style.css?${VERSION.replace("v", "v=")}`,
   `./app.js?${VERSION.replace("v", "v=")}`,
   "./manifest.webmanifest",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/apple-touch-icon.png",
   "./vendor/mediapipe/vision_bundle.mjs",
   "./vendor/mediapipe/wasm/vision_wasm_internal.js",
   "./vendor/mediapipe/wasm/vision_wasm_internal.wasm",
