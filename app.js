@@ -57,7 +57,7 @@ let recTimer = null;
 let audioCtx = null;
 let side = null; // "SX" | "DX": lato più vicino alla camera
 let lastVideoTime = -1;
-let frameT = 0;          // tempo esatto del frame (mediaTime) in s
+let frameT = 0, lastMT = NaN, lastClk = 0;          // tempo esatto del frame (mediaTime) in s
 const SEG_TOL = 0.15;    // scarto frame se femore/tibia cambiano > 15% dalla mediana
 const SEG_N = 15;        // frame buoni usati per la mediana
 let segBuf = [];         // [[femorePx, tibiaPx], ...] del lato corrente
@@ -94,15 +94,18 @@ async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Camera non disponibile (serve HTTPS e un browser recente).");
   }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: {
-      facingMode: { ideal: "environment" },
-      width:  { ideal: 1280 },
-      height: { ideal: 720 },
-      frameRate: { ideal: 60 },
-    },
-  });
+  const cam = fps => ({ audio: false, video: {
+    facingMode: { ideal: "environment" },
+    width:  { ideal: 1280 },
+    height: { ideal: 720 },
+    frameRate: { ideal: fps },
+  } });
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia(cam(60)); }
+  catch (e) {
+    if (e.name === "NotAllowedError") throw e;
+    stream = await navigator.mediaDevices.getUserMedia(cam(30)); // fallback se i 60 fps non sono accettati
+  }
   video.srcObject = stream;
   await video.play();
   // Il canvas lavora alla risoluzione nativa del video: niente distorsione d'aspetto
@@ -564,11 +567,16 @@ function segOutlier(lm, [h, k, a]) {
   return false;
 }
 
-function processFrame(_now, meta) {
-  const mt = meta?.mediaTime ?? video.currentTime;
-  if (video.readyState >= 2 && mt !== lastVideoTime) {
-    lastVideoTime = mt;
-    frameT = mt;
+function processFrame(now, meta) {
+  // Con requestVideoFrameCallback ogni chiamata è già un frame nuovo; senza, si confronta currentTime.
+  // Su Safari mediaTime della camera può restare fermo: si usa solo se avanza, sennò currentTime o l'orologio.
+  const isNew = meta ? true : video.currentTime !== lastVideoTime;
+  if (video.readyState >= 2 && isNew) {
+    lastVideoTime = video.currentTime;
+    const mt = meta?.mediaTime, clk = performance.now() / 1000;
+    const dMt = Number.isFinite(mt) && Number.isFinite(lastMT) ? mt - lastMT : NaN;
+    frameT += dMt > 0 && dMt < 0.5 ? dMt : (lastClk ? Math.max(clk - lastClk, 1e-3) : 0);
+    lastMT = mt; lastClk = clk;
     const res = landmarker.detectForVideo(video, performance.now());
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
