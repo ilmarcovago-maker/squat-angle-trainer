@@ -2,7 +2,7 @@
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio incrementare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js).
-const VERSION = "v23";
+const VERSION = "v24";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -19,10 +19,16 @@ const PRECACHE = [
   "./models/pose_landmarker_full.task",
 ];
 
+const isHeavy = (u) => u.includes("/vendor/") || u.includes("/models/");
 self.addEventListener("install", (e) => {
-  // cache "reload": pagina e codice presi entrambi dal server, mai dalla cache HTTP (devono essere della stessa versione)
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: "reload" }))))
-    .then(() => self.skipWaiting()));
+  // Modello e wasm (~20 MB) non cambiano tra le versioni: si copiano dalla cache precedente, niente download.
+  // Pagina e codice si prendono sempre dal server ("reload"), così sono della stessa versione.
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map(async (u) => {
+    if (isHeavy(u)) { const hit = await caches.match(u); if (hit) return c.put(u, hit); }
+    const res = await fetch(new Request(u, { cache: "reload" }));
+    if (!res.ok) throw new Error(u + " " + res.status);
+    return c.put(u, res);
+  }))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {

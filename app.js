@@ -7,7 +7,11 @@ const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
 const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").then(r => r.update()).catch(e => console.warn("SW non registrato", e));
+  navigator.serviceWorker.register("./sw.js").then(r => {
+    r.update();
+    // l'app installata spesso riprende dal background senza ricaricarsi: controllo anche al ritorno
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") r.update().catch(() => {}); });
+  }).catch(e => console.warn("SW non registrato", e));
   // Versione nuova installata: ricarica una volta sola, così si vede subito senza chiudere l'app
   let reloaded = false;
   const hadSW = !!navigator.serviceWorker.controller;
@@ -21,7 +25,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "23";
+const BUILD = "24";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
