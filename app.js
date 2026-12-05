@@ -2,6 +2,18 @@
 import { FilesetResolver, PoseLandmarker }
   from "./vendor/mediapipe/vision_bundle.mjs"; // tasks-vision 1.3.0, copia locale
 
+// Pagina e codice devono essere della stessa versione: se Safari ha tenuto in cache una pagina vecchia
+// mentre il codice è nuovo, mancano elementi e l'app resterebbe bloccata. In quel caso ricarico una volta.
+const BUILD = "21";
+if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
+  if (!sessionStorage.getItem("sat_rl")) {
+    sessionStorage.setItem("sat_rl", "1");
+    location.replace(location.pathname + "?r=" + Date.now());
+  } else document.getElementById("status").textContent = "Versione non allineata: chiudi e riapri l'app";
+  throw new Error("Pagina e codice di versioni diverse");
+}
+sessionStorage.removeItem("sat_rl");
+
 // Tutto servito dal repo (niente CDN): con il service worker l'app parte anche offline
 const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
 const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;

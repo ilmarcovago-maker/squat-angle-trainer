@@ -1,8 +1,8 @@
 // Service worker SQUAT ANGLE TRAINER
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
-// Ad ogni rilascio incrementare VERSION (insieme a ?v= in index.html).
-const VERSION = "v20";
+// Ad ogni rilascio incrementare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js).
+const VERSION = "v21";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -47,7 +47,8 @@ self.addEventListener("fetch", (e) => {
     );
   } else {
     e.respondWith(
-      fetch(req, { cache: "no-cache" }).then((res) => { // sempre verificato col server (niente pagina vecchia dalla cache HTTP)
+      // pagina: URL semplice + no-store (Safari non accetta opzioni su una richiesta di navigazione)
+      (req.mode === "navigate" ? fetch(url.href, { cache: "no-store" }) : fetch(req, { cache: "no-cache" })).then((res) => { // sempre verificato col server (niente pagina vecchia dalla cache HTTP)
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req).then((hit) =>
