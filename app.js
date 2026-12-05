@@ -5,7 +5,9 @@ import { FilesetResolver, PoseLandmarker, DrawingUtils }
 const WASM_URL  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
-const SIDE_HYST = 0.1; // margine di visibilità per cambiare lato (evita sfarfallio)
+const SIDE_HYST = 0.1;
+const REARM_ANGLE = 160; // il beep si riarma sopra questo angolo
+const THR_STEP = 5, THR_MIN = 30, THR_MAX = 170; // margine di visibilità per cambiare lato (evita sfarfallio)
 
 // Indici BlazePose: anca, ginocchio, caviglia
 const LEFT  = [23, 25, 27];
@@ -23,6 +25,10 @@ const overlay = document.getElementById("overlay");
 const statusEl = document.getElementById("status");
 
 let landmarker = null;
+let threshold = 90;   // soglia beep (°)
+let active = false;   // sessione Start/Stop
+let armed = true;     // true = può suonare alla prossima discesa
+let audioCtx = null;
 let side = null; // "SX" | "DX": lato più vicino alla camera
 let lastVideoTime = -1;
 let fpsCount = 0, fpsT0 = performance.now();
@@ -125,6 +131,48 @@ function drawLeg(lm, idx, color) {
   ctx.restore();
 }
 
+// ---------- Sessione: soglia + beep ----------
+const thrValEl = document.getElementById("thrVal");
+const sessBtn  = document.getElementById("sessBtn");
+
+function setThreshold(v) {
+  threshold = Math.max(THR_MIN, Math.min(THR_MAX, v));
+  thrValEl.textContent = `${threshold}°`;
+}
+document.getElementById("thrMinus").addEventListener("click", () => setThreshold(threshold - THR_STEP));
+document.getElementById("thrPlus").addEventListener("click",  () => setThreshold(threshold + THR_STEP));
+
+sessBtn.addEventListener("click", () => {
+  // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  active = !active;
+  armed = true;
+  sessBtn.textContent = active ? "Stop" : "Start";
+  sessBtn.classList.toggle("on", active);
+});
+
+function beep() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = "square";
+  osc.frequency.value = 1000;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.5, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  osc.connect(g).connect(audioCtx.destination);
+  osc.start(t);
+  osc.stop(t + 0.22);
+}
+
+function checkThreshold(angle) {
+  if (!active || angle == null) return;
+  if (armed && angle <= threshold) { beep(); armed = false; }
+  else if (!armed && angle >= REARM_ANGLE) { armed = true; }
+}
+
 // ---------- Loop ----------
 function processFrame() {
   if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
@@ -141,7 +189,9 @@ function processFrame() {
       const idx = s === "SX" ? LEFT : RIGHT;
       drawLeg(lm, idx, "#ffcc00");
       sideEl.textContent = s;
-      angEl.textContent = fmt(kneeAngle(lm, idx));
+      const angle = kneeAngle(lm, idx);
+      angEl.textContent = fmt(angle);
+      checkThreshold(angle);
     } else {
       angEl.textContent = "--";
     }
