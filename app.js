@@ -21,7 +21,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "22";
+const BUILD = "23";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -472,7 +472,7 @@ function renderGrid(list) {
     const f = fotoUrl(g.foto);
     b.innerHTML = (f ? `<img src="${esc(f)}" alt="">` : `<div class="noimg">${esc((g.cognome || "?")[0])}</div>`) +
       `<span>${esc(g.cognome || g.nickname || "")}</span>`;
-    b.addEventListener("click", () => selectAthlete(g));
+    b.addEventListener("click", () => athMode === "analisi" ? openAnalysis(g) : selectAthlete(g));
     athGrid.appendChild(b);
   }
 }
@@ -623,7 +623,97 @@ function renderTraining() {
 }
 trainBtn.addEventListener("click", () => { if (training) stopTraining(); });
 
-athBtn.addEventListener("click", () => { athOverlay.classList.remove("hidden"); loadRoster(false); });
+let athMode = "scegli"; // il mosaico serve a scegliere l'atleta o ad aprire la sua analisi
+function openMosaic(mode) {
+  athMode = mode;
+  document.getElementById("athTitle").textContent = mode === "analisi" ? "Analisi · scegli l'atleta" : "Scegli l'atleta";
+  athOverlay.classList.remove("hidden"); loadRoster(false);
+}
+athBtn.addEventListener("click", () => openMosaic("scegli"));
+document.getElementById("anaBtn").addEventListener("click", () => openMosaic("analisi"));
+
+// ---------- Analisi atleta: valori medi, carico-velocità con massimale stimato, andamento ----------
+const MVT = 0.30; // velocità media al massimale (m/s) per la stima dell'1RM
+const anaEl = document.getElementById("anaOverlay");
+document.getElementById("anaBack").addEventListener("click", () => { anaEl.classList.add("hidden"); openMosaic("analisi"); });
+document.getElementById("anaClose").addEventListener("click", () => anaEl.classList.add("hidden"));
+function fmt2(v) { return v == null ? "–" : v.toFixed(2); }
+// Retta velocità = a + b·carico sulle serie con carico > 0; 1RM dove la retta scende a MVT
+function loadVelFit(ser) {
+  const pts = ser.filter(x => x.barKg > 0 && x.meanVel != null).map(x => [x.barKg, x.meanVel]);
+  if (new Set(pts.map(p => p[0])).size < 3) return { pts, ok: false };
+  const n = pts.length, mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (const [x, y] of pts) { sxy += (x - mx) * (y - my); sxx += (x - mx) ** 2; syy += (y - my) ** 2; }
+  const b = sxy / sxx, a = my - b * mx;
+  const r2 = syy ? (sxy * sxy) / (sxx * syy) : 0;
+  if (!(b < 0)) return { pts, ok: false, why: "la velocità non cala con il carico" };
+  return { pts, ok: true, a, b, r2, rm: (MVT - a) / b };
+}
+function svgLoadVel(f) {
+  const W = 520, H = 300, L = 46, R = 16, T = 16, B = 38;
+  const xs = f.pts.map(p => p[0]), ys = f.pts.map(p => p[1]);
+  const xMax = Math.max(...xs, f.ok ? f.rm : 0) * 1.08 || 100, yMax = Math.max(...ys, 0.5) * 1.15;
+  const X = x => L + x / xMax * (W - L - R), Y = y => T + (1 - y / yMax) * (H - T - B);
+  let g = "";
+  for (let k = 0; k <= 4; k++) { const y = yMax * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" class="gl"/><text x="${L - 8}" y="${Y(y) + 4}" class="ax" text-anchor="end">${y.toFixed(2)}</text>`; }
+  for (let k = 0; k <= 4; k++) { const x = xMax * k / 4; g += `<text x="${X(x)}" y="${H - B + 18}" class="ax" text-anchor="middle">${Math.round(x)}</text>`; }
+  g += `<text x="${(L + W - R) / 2}" y="${H - 4}" class="ax" text-anchor="middle">carico kg</text>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${Y(MVT)}" y2="${Y(MVT)}" class="mvt"/><text x="${L + 6}" y="${Y(MVT) - 6}" class="ax">${MVT.toFixed(2)} m/s</text>`;
+  if (f.ok) {
+    const x0 = Math.max(Math.min(...xs) * 0.5, (yMax * 0.98 - f.a) / f.b, 0), x1 = f.rm;
+    g += `<line x1="${X(x0)}" y1="${Y(f.a + f.b * x0)}" x2="${X(x1)}" y2="${Y(MVT)}" class="fit"/>`;
+    g += `<circle cx="${X(x1)}" cy="${Y(MVT)}" r="7" class="rm"/>`;
+  }
+  for (const [x, y] of f.pts) g += `<circle cx="${X(x)}" cy="${Y(y)}" r="5" class="pt" style="fill:${vminTarget ? velColor(y) : "#0a84ff"}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg>`;
+}
+function svgTrend(ser) {
+  const last = ser.slice(-24), W = 520, H = 300, L = 46, R = 10, T = 16, B = 38;
+  const yMax = Math.max(0.5, vminTarget * 1.25, ...last.map(x => x.meanVel || 0)) * 1.15;
+  const Y = y => T + (1 - y / yMax) * (H - T - B), bw = (W - L - R) / Math.max(last.length, 8);
+  let g = "";
+  for (let k = 0; k <= 4; k++) { const y = yMax * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" class="gl"/><text x="${L - 8}" y="${Y(y) + 4}" class="ax" text-anchor="end">${y.toFixed(2)}</text>`; }
+  let prevDay = "";
+  last.forEach((x, k) => {
+    const v = x.meanVel, cx = L + k * bw + bw / 2, w = bw * 0.62, y = v == null ? Y(0) - 2 : Y(v);
+    g += `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="${Y(0) - y}" rx="3" style="fill:${vminTarget ? velColor(v) : "#0a84ff"};opacity:${v == null ? .25 : .9}"><title>${x.barKg || 0} kg · ${x.reps} rep · ${fmt2(v)} m/s</title></rect>`;
+    const day = new Date(x.ts).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
+    if (day !== prevDay) { g += `<text x="${cx}" y="${H - B + 18}" class="ax" text-anchor="middle">${day}</text>`; prevDay = day; }
+  });
+  if (vminTarget) g += `<line x1="${L}" x2="${W - R}" y1="${Y(vminTarget)}" y2="${Y(vminTarget)}" class="mvt"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg>`;
+}
+function openAnalysis(g) {
+  athOverlay.classList.add("hidden");
+  const cog = g.cognome || g.nickname || "";
+  const ser = loadSeries().filter(x => x.athleteId != null ? x.athleteId === g.id : x.athlete === cog)
+                          .sort((a, b) => new Date(a.ts) - new Date(b.ts));
+  const f = fotoUrl(g.foto);
+  document.getElementById("anaImg").src = f || ""; document.getElementById("anaImg").classList.toggle("hidden", !f);
+  document.getElementById("anaName").textContent = `${cog} ${g.nome || ""}`.trim();
+  const reps = ser.reduce((n, x) => n + x.reps, 0);
+  const vels = ser.flatMap(x => x.repVels || []), pows = ser.flatMap(x => x.repPows || []);
+  const mins = ser.flatMap(x => x.repMins || []), vmx = ser.flatMap(x => x.repVmax || []).filter(v => v != null);
+  const mv = mean(vels, 2);
+  const kpi = [[String(ser.length), "serie"], [String(reps), "ripetizioni"], [fmt2(mv), "vel. media m/s", mv],
+               [mean(pows, 0) ?? "–", "potenza media W"], [mins.length ? Math.round(mean(mins, 0)) + "°" : "–", "angolo min medio"],
+               [vmx.length ? Math.max(...vmx).toFixed(2) : "–", "vel. max record m/s"]];
+  document.getElementById("anaKpi").innerHTML = kpi.map(([v, l, c]) =>
+    `<div><b${c != null && vminTarget ? ` style="color:${c >= vminTarget ? "#1f9d4d" : "#e30613"}"` : ""}>${esc(String(v))}</b><span>${l}</span></div>`).join("");
+  const fit = loadVelFit(ser);
+  document.getElementById("anaRm").innerHTML = fit.ok
+    ? `<b>${Math.round(fit.rm)} kg</b><span>massimale stimato · R² ${fit.r2.toFixed(2)} · ${fit.pts.length} serie</span>`
+    : `<b>–</b><span>${fit.why ? "Dati non coerenti: " + fit.why : "Servono serie con almeno 3 carichi diversi"}</span>`;
+  document.getElementById("anaLv").innerHTML = fit.pts.length ? svgLoadVel(fit) : '<p class="empty">Nessuna serie con carico</p>';
+  document.getElementById("anaTrend").innerHTML = ser.length ? svgTrend(ser) : '<p class="empty">Nessuna serie</p>';
+  document.getElementById("anaList").innerHTML = ser.slice().reverse().map(x => {
+    const d = new Date(x.ts);
+    return `<tr><td>${d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</td>
+      <td>${x.barKg || "–"}</td><td>${x.reps}</td><td class="${velCls(x)}">${fmt2(x.meanVel)}</td><td>${x.meanPow ?? "–"}</td></tr>`;
+  }).join("") || '<tr><td colspan="5" class="empty">Nessuna serie</td></tr>';
+  anaEl.classList.remove("hidden");
+}
 document.getElementById("athClose").addEventListener("click", () => athOverlay.classList.add("hidden"));
 document.getElementById("athReload").addEventListener("click", () => loadRoster(true));
 if (athlete) { const pr = loadProfile(); if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; } }

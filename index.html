@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="22">
+  <meta name="app-build" content="23">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -63,7 +63,7 @@
       <label class="row">Bilanciere (kg) <input id="barIn" type="number" inputmode="decimal" min="0" max="400" step="0.5" value="0"></label>
       <button id="sessBtn">Start</button>
 
-      <h2>Serie</h2>
+      <div class="secHd"><h2>Serie</h2><button id="anaBtn">Analisi</button></div>
       <div class="row filters">
         <select id="fAthlete"><option value="">Tutti gli atleti</option></select>
         <select id="fDate">
@@ -77,7 +77,7 @@
 
     <div id="athOverlay" class="hidden">
       <div class="athHd">
-        <h2>Scegli l'atleta</h2>
+        <h2 id="athTitle">Scegli l'atleta</h2>
         <button id="athReload">Aggiorna rosa</button>
         <button id="athClose">Chiudi</button>
       </div>
@@ -90,11 +90,28 @@
       <div id="athGrid"></div>
     </div>
 
+    <div id="anaOverlay" class="hidden">
+      <div class="anaHd">
+        <img id="anaImg" class="hidden" alt="">
+        <h2 id="anaName"></h2>
+        <button id="anaBack">Atleti</button>
+        <button id="anaClose">Chiudi</button>
+      </div>
+      <div id="anaKpi" class="anaKpi"></div>
+      <div class="anaGrid">
+        <section class="card"><h3>Carico e velocità</h3><div id="anaRm" class="rm"></div><div id="anaLv"></div></section>
+        <section class="card"><h3>Velocità media per serie</h3><div id="anaTrend"></div></section>
+      </div>
+      <section class="card"><h3>Serie</h3>
+        <table class="anaTab"><thead><tr><th>Data</th><th>Carico kg</th><th>Rep</th><th>Vel. media</th><th>Potenza W</th></tr></thead>
+        <tbody id="anaList"></tbody></table></section>
+    </div>
+
     <div id="overlay">
       <button id="startBtn" disabled>Caricamento modello…</button>
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>
