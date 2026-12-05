@@ -9,7 +9,8 @@ const SIDE_HYST = 0.1;
 const REARM_ANGLE = 150; // sopra questo angolo: ripetizione contata + beep riarmato
 const THR_STEP = 5, THR_MIN = 30, THR_MAX = 170;
 const REC_STEP = 15, REC_MIN = 15, REC_MAX = 600;
-const STORE_KEY = "sat_series"; // margine di visibilità per cambiare lato (evita sfarfallio)
+const STORE_KEY = "sat_series";
+const TIBIA_KEY = "sat_tibia_cm"; // margine di visibilità per cambiare lato (evita sfarfallio)
 
 // Indici BlazePose: anca, ginocchio, caviglia
 const LEFT  = [23, 25, 27];
@@ -31,6 +32,10 @@ let active = false;   // sessione Start/Stop
 let armed = true;     // true = può suonare alla prossima discesa
 let reps = 0;
 let repMins = [];      // angolo minimo di ogni ripetizione
+let repVels = [];      // velocità media concentrica di ogni ripetizione (m/s)
+let bottom = null;     // { t, hipY } al punto più basso della ripetizione in corso
+let shankPx = [];      // lunghezze ginocchio-caviglia (px) durante la concentrica
+let tibiaCm = Number(localStorage.getItem(TIBIA_KEY)) || 40;
 let curMin = Infinity; // minimo della ripetizione in corso
 let recSec = 90;       // recupero impostato (s)
 let recTimer = null;
@@ -190,7 +195,8 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; curMin = Infinity;
+    reps = 0; repMins = []; repVels = []; curMin = Infinity; bottom = null; shankPx = [];
+    velEl.textContent = "--";
     repsEl.textContent = "0";
   } else {
     saveSeries();
@@ -215,15 +221,43 @@ function beep(freq = 1000, dur = 0.2, delay = 0) {
   osc.stop(t + dur + 0.02);
 }
 
-function checkThreshold(angle) {
+// ---------- Velocità concentrica (indicativa) ----------
+// Dal punto più basso (angolo minimo) al ritorno a REARM_ANGLE:
+// spostamento verticale dell'anca / tempo, scala px→m dalla tibia (mediana dei frame).
+const velEl = document.getElementById("vel");
+const tibiaIn = document.getElementById("tibiaIn");
+tibiaIn.value = tibiaCm;
+tibiaIn.addEventListener("change", () => {
+  const v = Number(tibiaIn.value);
+  if (v >= 20 && v <= 70) { tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); }
+  else tibiaIn.value = tibiaCm;
+});
+function median(a) { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+function concentricVel(hipY, t) {
+  if (!bottom || shankPx.length < 3) return null;
+  const dt = t - bottom.t;
+  const dyPx = bottom.hipY - hipY; // y cresce verso il basso
+  if (dt <= 0 || dyPx <= 0) return null;
+  const mPerPx = (tibiaCm / 100) / median(shankPx);
+  return dyPx * mPerPx / dt;
+}
+
+function checkThreshold(angle, lm, idx) {
   if (!active || angle == null) return;
-  if (angle < curMin) curMin = angle;
+  const [h, k, a] = idx;
+  const hipY = lm[h].y * canvas.height;
+  const t = video.currentTime;
+  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; }
+  shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
   if (armed && angle <= threshold) { beep(); armed = false; }
   else if (!armed && angle >= REARM_ANGLE) {
     armed = true;
     reps++;
     repMins.push(Math.round(curMin));
-    curMin = Infinity;
+    const v = concentricVel(hipY, t);
+    repVels.push(v == null ? null : Math.round(v * 100) / 100);
+    velEl.textContent = v == null ? "--" : v.toFixed(2);
+    curMin = Infinity; bottom = null; shankPx = [];
     repsEl.textContent = String(reps);
   }
 }
@@ -235,7 +269,10 @@ function loadSeries() {
 function saveSeries() {
   if (reps === 0) return; // niente serie vuote
   const all = loadSeries();
-  all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins] });
+  const vs = repVels.filter(v => v != null);
+  const meanVel = vs.length ? Math.round(vs.reduce((s, v) => s + v, 0) / vs.length * 100) / 100 : null;
+  all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
+             repVels: [...repVels], meanVel, tibiaCm });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   renderSeries();
@@ -249,7 +286,8 @@ function renderSeries() {
     const li = document.createElement("li");
     li.innerHTML = `<div>${d.toLocaleDateString("it-IT")} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
       · <b>${s.reps} rep</b> · soglia ${s.threshold}° · ${s.side ?? "--"}</div>
-      <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>`;
+      <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>
+      ${s.repVels ? `<div class="mins">vel (m/s): ${s.repVels.map(v => v == null ? "--" : v.toFixed(2)).join(", ")} · media <b>${s.meanVel == null ? "--" : s.meanVel.toFixed(2)}</b></div>` : ""}`;
     ul.appendChild(li);
   }
 }
@@ -305,7 +343,7 @@ function processFrame() {
       const angle = kneeAngle(lm, idx);
       if (angle != null) drawLeg(lm, idx, s, angle); // non disegna se l'arto è poco visibile
       angEl.textContent = fmt(angle);
-      checkThreshold(angle);
+      checkThreshold(angle, lm, idx);
     } else {
       angEl.textContent = "--";
     }
