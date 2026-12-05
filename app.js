@@ -254,10 +254,12 @@ sessBtn.addEventListener("click", () => {
     reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
+    hideSummary();
   } else {
     saveSeries();
     startRecovery();
   }
+  renderLiveBars();
   sessBtn.textContent = active ? "Stop" : "Start";
   sessBtn.classList.toggle("on", active);
 });
@@ -349,6 +351,7 @@ function checkThreshold(angle, lm, idx, hipYn) {
     repVmax.push(vm == null ? null : Math.round(vm * 100) / 100);
     velEl.textContent = v == null ? "--" : v.toFixed(2);
     if (vminTarget > 0 && v != null && v < vminTarget) speak("Più veloce");
+    renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
@@ -373,11 +376,17 @@ function saveSeries() {
   const meanVel = mean(repVels, 2);
   all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
              repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null, trainingId: training?.id ?? null,
-             repVmax: [...repVmax], maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
+             repVmax: [...repVmax], vmin: vminTarget || null, maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
              bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   if (training) { training.series++; training.reps += reps; saveTraining(); }
+  const mp = mean(repPows, 0);
+  showSummary(`Serie ${training ? training.series : ""} · ${athlete?.cognome || ""}`, [
+    [meanVel == null ? "--" : meanVel.toFixed(2), "vel. media m/s"],
+    [mp == null ? "--" : String(mp), "potenza media W"],
+    [String(reps), "ripetizioni"], [barKg ? String(barKg) : "–", "carico kg"]], { bars: [...repVels] });
+  document.querySelector("#summary .quad > div b").style.color = vminTarget && meanVel != null ? velColor(meanVel) : "";
   // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
   const pr = loadProfile();
   const vms = repVmax.filter(x => x != null);
@@ -512,7 +521,10 @@ function stopTraining(nextAthlete = true) {
   const vels = ser.flatMap(x => x.repVels || []), pows = ser.flatMap(x => x.repPows || []);
   const sum = { series: ser.length, reps: ser.reduce((n, x) => n + x.reps, 0), meanVel: mean(vels, 2), meanPow: mean(pows, 0) };
   all.push({ ...training, ...sum, end: new Date().toISOString() });
-  showSummary(training.athlete, sum, nextAthlete);
+  showSummary(`Fine allenamento · ${training.athlete}`, [
+    [sum.meanVel == null ? "--" : sum.meanVel.toFixed(2), "vel. media m/s"],
+    [sum.meanPow == null ? "--" : String(sum.meanPow), "potenza media W"],
+    [String(sum.series), "serie"], [String(sum.reps), "ripetizioni"]], { btn: "Prossimo atleta", next: nextAthlete });
   try { localStorage.setItem(TRAINS_KEY, JSON.stringify(all)); } catch (e) { console.error(e); }
   training = null;
   saveTraining();
@@ -521,22 +533,63 @@ function stopTraining(nextAthlete = true) {
   renderAthlete();
 }
 const sumEl = document.getElementById("summary");
-function showSummary(name, sum, nextAthlete) {
-  document.getElementById("sumName").textContent = name || "";
-  document.getElementById("sumVel").textContent = sum.meanVel == null ? "--" : sum.meanVel.toFixed(2);
-  document.getElementById("sumPow").textContent = sum.meanPow == null ? "--" : String(sum.meanPow);
-  document.getElementById("sumSer").textContent = String(sum.series);
-  document.getElementById("sumRep").textContent = String(sum.reps);
+const sumBars = document.getElementById("sumBars"), sumRec = document.getElementById("sumRec");
+// Quadrante sullo schermo: cells = 4 coppie [valore, etichetta]; bars = velocità per ripetizione (solo serie)
+function showSummary(title, cells, { bars = null, btn = "Chiudi", next = false } = {}) {
+  document.getElementById("sumName").textContent = title;
+  document.querySelectorAll("#summary .quad > div").forEach((d, k) => {
+    d.querySelector("b").textContent = cells[k][0]; d.querySelector("b").style.color = ""; d.querySelector("span").textContent = cells[k][1];
+  });
+  document.getElementById("sumClose").textContent = btn;
+  sumBars.classList.toggle("hidden", !bars);
   sumEl.classList.remove("hidden");
-  sumEl.dataset.next = nextAthlete ? "1" : "";
+  if (bars) drawBars(sumBars, bars);
+  sumEl.dataset.next = next ? "1" : "";
+  sumRec.textContent = "";
+}
+function hideSummary() {
+  sumEl.classList.add("hidden");
+  if (recTimer) cdEl.classList.remove("hidden"); // il recupero torna al centro
 }
 document.getElementById("sumClose").addEventListener("click", () => {
-  sumEl.classList.add("hidden");
+  hideSummary();
   if (sumEl.dataset.next) { athOverlay.classList.remove("hidden"); loadRoster(false); }
 });
+// Grafico a barre delle velocità medie per ripetizione: verde sopra la minima, rosso sotto
+function velColor(v) { return !vminTarget || v == null ? "#ffffff" : v >= vminTarget ? "#30d158" : "#ff453a"; }
+function drawBars(cv, vels) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const n = Math.max(vels.length, 6), top = 18, bot = 18, h = H - top - bot;
+  const vmax = Math.max(0.4, vminTarget * 1.25, ...vels.filter(v => v != null)) ;
+  const bw = W / n, y = v => top + h - (v / vmax) * h;
+  c.font = "600 11px -apple-system, system-ui, sans-serif"; c.textAlign = "center";
+  vels.forEach((v, k) => {
+    const x = k * bw + bw * 0.18, w = bw * 0.64;
+    c.fillStyle = velColor(v); c.globalAlpha = v == null ? 0.25 : 0.9;
+    const yy = v == null ? top + h - 3 : y(v);
+    c.beginPath(); c.roundRect ? c.roundRect(x, yy, w, top + h - yy, 3) : c.rect(x, yy, w, top + h - yy); c.fill();
+    c.globalAlpha = 1; c.fillStyle = "#fff";
+    if (v != null) c.fillText(v.toFixed(2), x + w / 2, yy - 4);
+    c.globalAlpha = 0.6; c.fillText(String(k + 1), x + w / 2, H - 4); c.globalAlpha = 1;
+  });
+  if (vminTarget) { // linea della velocità minima
+    c.strokeStyle = "rgba(255,255,255,.7)"; c.setLineDash([4, 4]); c.lineWidth = 1;
+    c.beginPath(); c.moveTo(0, y(vminTarget)); c.lineTo(W, y(vminTarget)); c.stroke(); c.setLineDash([]);
+  }
+}
+const liveBars = document.getElementById("liveBars");
+function renderLiveBars() {
+  liveBars.classList.toggle("hidden", !active || !repVels.length);
+  if (active && repVels.length) drawBars(liveBars, repVels);
+}
+
 function renderTraining() {
-  trainBtn.textContent = training ? "Termina allenamento" : "Inizia allenamento";
-  trainBtn.classList.toggle("on", !!training);
+  trainBtn.textContent = "Fine allenamento";
+  trainBtn.classList.toggle("hidden", !training); // l'allenamento parte da solo con la prima serie
   clearInterval(trainTick); trainTick = null;
   trainInfo.classList.toggle("hidden", !training);
   if (!training) return;
@@ -547,7 +600,7 @@ function renderTraining() {
   };
   upd(); trainTick = setInterval(upd, 1000);
 }
-trainBtn.addEventListener("click", () => { if (training) stopTraining(); else startTraining(); });
+trainBtn.addEventListener("click", () => { if (training) stopTraining(); });
 
 athBtn.addEventListener("click", () => { athOverlay.classList.remove("hidden"); loadRoster(false); });
 document.getElementById("athClose").addEventListener("click", () => athOverlay.classList.add("hidden"));
@@ -568,6 +621,11 @@ function refreshAthleteFilter(all) {
   fAthlete.value = names.includes(cur) ? cur : "";
 }
 
+// Colore della vel. media della serie rispetto alla minima impostata in quel momento (o a quella attuale)
+function velCls(s) {
+  const vm = s.vmin ?? vminTarget;
+  return !vm || s.meanVel == null ? "" : s.meanVel >= vm ? "vok" : "vko";
+}
 function renderSeries() {
   const ul = document.getElementById("seriesList");
   const all = loadSeries();
@@ -584,7 +642,7 @@ function renderSeries() {
     li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}${fDate.value === "today" ? "" : " · " + d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}</div>
       <div class="st"><div><b>${s.reps}</b><span>rep</span></div>
         <div><b>${s.barKg ? s.barKg : "–"}</b><span>carico kg</span></div>
-        <div><b>${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
+        <div><b class="${velCls(s)}">${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
     ul.appendChild(li);
   }
 }
@@ -631,8 +689,9 @@ function startRecovery() {
       return;
     }
     cdEl.textContent = String(left);
+    sumRec.textContent = sumEl.classList.contains("hidden") ? "" : `Recupero ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    cdEl.classList.toggle("hidden", !sumEl.classList.contains("hidden"));
   };
-  cdEl.classList.remove("hidden");
   tick();
   recTimer = setInterval(tick, 250);
 }
@@ -640,6 +699,7 @@ function stopRecovery() {
   if (recTimer) clearInterval(recTimer);
   recTimer = null;
   cdEl.classList.add("hidden");
+  document.getElementById("sumRec").textContent = "";
 }
 
 // ---------- Controllo posizione iPad (una volta, atleta in piedi di lato per 2 s) ----------
