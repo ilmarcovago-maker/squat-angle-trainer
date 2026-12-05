@@ -433,12 +433,27 @@ function schedule() {
   }
 }
 
+// ---------- Schermo sempre acceso (Wake Lock) ----------
+let wakeLock = null;
+async function keepAwake() {
+  if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => { wakeLock = null; });
+  } catch (e) { console.warn("Wake Lock non disponibile", e); }
+}
+// iOS/Chrome rilasciano il lock quando l'app va in background: lo riprendo al ritorno
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !wakeLock && video.srcObject) keepAwake();
+});
+
 // ---------- Avvio ----------
 btn.addEventListener("click", async () => {
   btn.disabled = true;
   setStatus("Avvio camera…");
   try {
     await startCamera();
+    keepAwake();
     overlay.classList.add("hidden");
     schedule();
   } catch (e) {
