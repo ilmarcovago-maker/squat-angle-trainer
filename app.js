@@ -7,7 +7,9 @@ const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmark
 const MIN_VIS = 0.5; // sotto questa visibilità l'angolo non viene mostrato
 const SIDE_HYST = 0.1;
 const REARM_ANGLE = 150; // sopra questo angolo: ripetizione contata + beep riarmato
-const THR_STEP = 5, THR_MIN = 30, THR_MAX = 170; // margine di visibilità per cambiare lato (evita sfarfallio)
+const THR_STEP = 5, THR_MIN = 30, THR_MAX = 170;
+const REC_STEP = 15, REC_MIN = 15, REC_MAX = 600;
+const STORE_KEY = "sat_series"; // margine di visibilità per cambiare lato (evita sfarfallio)
 
 // Indici BlazePose: anca, ginocchio, caviglia
 const LEFT  = [23, 25, 27];
@@ -28,6 +30,10 @@ let threshold = 90;   // soglia beep (°)
 let active = false;   // sessione Start/Stop
 let armed = true;     // true = può suonare alla prossima discesa
 let reps = 0;
+let repMins = [];      // angolo minimo di ogni ripetizione
+let curMin = Infinity; // minimo della ripetizione in corso
+let recSec = 90;       // recupero impostato (s)
+let recTimer = null;
 let audioCtx = null;
 let side = null; // "SX" | "DX": lato più vicino alla camera
 let lastVideoTime = -1;
@@ -182,34 +188,105 @@ sessBtn.addEventListener("click", () => {
   if (audioCtx.state === "suspended") audioCtx.resume();
   active = !active;
   armed = true;
-  if (active) { reps = 0; repsEl.textContent = "0"; }
+  if (active) {
+    stopRecovery();
+    reps = 0; repMins = []; curMin = Infinity;
+    repsEl.textContent = "0";
+  } else {
+    saveSeries();
+    startRecovery();
+  }
   sessBtn.textContent = active ? "Stop" : "Start";
   sessBtn.classList.toggle("on", active);
 });
 
-function beep() {
+function beep(freq = 1000, dur = 0.2, delay = 0) {
   if (!audioCtx) return;
-  const t = audioCtx.currentTime;
+  const t = audioCtx.currentTime + delay;
   const osc = audioCtx.createOscillator();
   const g = audioCtx.createGain();
   osc.type = "square";
-  osc.frequency.value = 1000;
+  osc.frequency.value = freq;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(0.5, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(g).connect(audioCtx.destination);
   osc.start(t);
-  osc.stop(t + 0.22);
+  osc.stop(t + dur + 0.02);
 }
 
 function checkThreshold(angle) {
   if (!active || angle == null) return;
+  if (angle < curMin) curMin = angle;
   if (armed && angle <= threshold) { beep(); armed = false; }
   else if (!armed && angle >= REARM_ANGLE) {
     armed = true;
     reps++;
+    repMins.push(Math.round(curMin));
+    curMin = Infinity;
     repsEl.textContent = String(reps);
   }
+}
+
+// ---------- Salvataggio serie (localStorage) ----------
+function loadSeries() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
+}
+function saveSeries() {
+  if (reps === 0) return; // niente serie vuote
+  const all = loadSeries();
+  all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins] });
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
+  catch (e) { console.error("Salvataggio serie fallito", e); }
+  renderSeries();
+}
+function renderSeries() {
+  const ul = document.getElementById("seriesList");
+  const all = loadSeries().slice().reverse();
+  ul.innerHTML = all.length ? "" : "<li>Nessuna serie salvata</li>";
+  for (const s of all) {
+    const d = new Date(s.ts);
+    const li = document.createElement("li");
+    li.innerHTML = `<div>${d.toLocaleDateString("it-IT")} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
+      · <b>${s.reps} rep</b> · soglia ${s.threshold}° · ${s.side ?? "--"}</div>
+      <div class="mins">min: ${s.repMins.map(a => a + "°").join(", ")}</div>`;
+    ul.appendChild(li);
+  }
+}
+const panel = document.getElementById("seriesPanel");
+document.getElementById("listBtn").addEventListener("click", () => { renderSeries(); panel.classList.toggle("hidden"); });
+document.getElementById("closeList").addEventListener("click", () => panel.classList.add("hidden"));
+
+// ---------- Recupero ----------
+const recValEl = document.getElementById("recVal");
+const cdEl = document.getElementById("countdown");
+function setRec(v) {
+  recSec = Math.max(REC_MIN, Math.min(REC_MAX, v));
+  recValEl.textContent = `${recSec}s`;
+}
+document.getElementById("recMinus").addEventListener("click", () => setRec(recSec - REC_STEP));
+document.getElementById("recPlus").addEventListener("click",  () => setRec(recSec + REC_STEP));
+
+function startRecovery() {
+  stopRecovery();
+  const end = performance.now() + recSec * 1000;
+  const tick = () => {
+    const left = Math.ceil((end - performance.now()) / 1000);
+    if (left <= 0) {
+      stopRecovery();
+      beep(600, 0.3); beep(600, 0.3, 0.45); // fine recupero: doppio beep grave
+      return;
+    }
+    cdEl.textContent = String(left);
+  };
+  cdEl.classList.remove("hidden");
+  tick();
+  recTimer = setInterval(tick, 250);
+}
+function stopRecovery() {
+  if (recTimer) clearInterval(recTimer);
+  recTimer = null;
+  cdEl.classList.add("hidden");
 }
 
 // ---------- Loop ----------
