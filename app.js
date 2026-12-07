@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "33";
+const BUILD = "34";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -361,7 +361,10 @@ const tibiaIn = document.getElementById("tibiaIn");
 tibiaIn.value = tibiaCm;
 tibiaIn.addEventListener("change", () => {
   const v = Number(tibiaIn.value);
-  if (v >= 20 && v <= 70) { tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); saveProfile({ tibiaCm: v }); }
+  if (v >= 20 && v <= 70) {
+    tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); saveProfile({ tibiaCm: v, tibiaPending: true });
+    if (athlete) tibiaToMv(athlete.id, v);
+  }
   else tibiaIn.value = tibiaCm;
 });
 // Potenza media concentrica = (bilanciere + peso corporeo) × g × velocità media
@@ -462,7 +465,7 @@ function saveSeries() {
   if (reps === 0) return; // niente serie vuote
   const all = loadSeries();
   const meanVel = mean(repVels, 2);
-  all.push({ ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
+  all.push({ cid: newId(), ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
              repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null, trainingId: training?.id ?? null,
              repVmax: [...repVmax], vmin: vminTarget || null, maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
              bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
@@ -482,6 +485,7 @@ function saveSeries() {
     minAng: Math.min(pr.minAng ?? Infinity, ...repMins),
     vmax: vms.length ? Math.max(pr.vmax ?? 0, ...vms) : pr.vmax ?? null });
   renderSeries();
+  syncSeries();
 }
 // ---------- Pannello: atleta, filtri, lista ----------
 const ATHLETE_KEY = "sat_athlete";
@@ -531,6 +535,7 @@ function selectAthlete(g) {
   renderSeries();
   athOverlay.classList.add("hidden");
   bodyFromMv(g.id);
+  tibiaFromMv(g.id);
 }
 // Peso corporeo dall'ultima BIA in MV (ultimi 180 giorni); senza rete o senza misura resta quello dell'iPad
 async function bodyFromMv(id) {
@@ -607,7 +612,7 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
                                                   body: JSON.stringify({ username, password }) });
     if (!r.ok) { athMsg.textContent = "Utente o password errati"; return; }
     localStorage.setItem(TOKEN_KEY, (await r.json()).token);
-    mvUi();
+    mvUi(); syncSeries();
     document.getElementById("mvPass").value = "";
     mvLogin.classList.add("hidden");
     loadRoster(true);
@@ -835,7 +840,7 @@ function renderSeries() {
   for (const s of list) {
     const d = new Date(s.ts);
     const li = document.createElement("li");
-    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</div>
+    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}${syncBadge(s)}</div>
       <div class="st"><div><b>${s.reps}</b><span>rep</span></div>
         <div><b>${s.barKg ? s.barKg : "–"}</b><span>carico kg</span></div>
         <div><b class="${velCls(s)}">${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
@@ -843,6 +848,92 @@ function renderSeries() {
   }
 }
 renderSeries();
+
+// ---------- MV Performance: invio serie (coda) e tibia ----------
+// Le serie restano sempre sull'iPad; quelle con l'atleta di MV partono quando c'è rete (anche dopo ore).
+// MV non crea doppioni (client_id): un reinvio è innocuo.
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+function syncBadge(s) {
+  if (s.athleteId == null) return "";
+  if (s.sent) return ' <span class="sync ok" title="Salvata in MV">✓ MV</span>';
+  if (s.rej) return ` <span class="sync ko" title="${esc(s.rej)}">⚠ MV</span>`;
+  return ' <span class="sync wait" title="In attesa di invio a MV">⏳</span>';
+}
+function toMv(s) {
+  const n = v => (v == null || !isFinite(v) ? null : v);
+  return { client_id: s.cid, giocatore_id: s.athleteId, ts: s.ts, lato: s.side, soglia_deg: s.threshold, rip: s.reps,
+    tibia_cm: n(s.tibiaCm), peso_kg: s.bodyKg || null, bilanciere_kg: n(s.barKg), vel_media: n(s.meanVel), vel_max: n(s.maxVmax),
+    vel_min_obiettivo: s.vmin || null, pot_media: n(s.meanPow),
+    rip_dati: (s.repMins || []).map((m, k) => ({ n: k + 1, min_deg: n(m), vel: n(s.repVels?.[k]), vmax: n(s.repVmax?.[k]), pot: n(s.repPows?.[k]) })),
+    allenamento_id: s.trainingId != null ? String(s.trainingId) : null, app_versione: BUILD };
+}
+let syncing = false;
+async function syncSeries() {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token || syncing || !navigator.onLine) return;
+  const all = loadSeries();
+  let fix = false;
+  for (const x of all) if (x.athleteId != null && !x.cid) { x.cid = newId(); fix = true; } // serie salvate prima della v34
+  if (fix) localStorage.setItem(STORE_KEY, JSON.stringify(all));
+  const todo = all.filter(x => x.athleteId != null && !x.sent && !x.rej).slice(0, 200);
+  if (!todo.length) return;
+  syncing = true;
+  try {
+    const r = await fetch(MV_API + "/squat-trainer/serie", { method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ serie: todo.map(toMv) }) });
+    if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); mvUi(); return; }
+    if (!r.ok) return; // MV non raggiungibile o in avvio: si riprova
+    const res = await r.json();
+    const ok = new Set(res.ok || []), rej = new Map((res.scartate || []).map(x => [x.client_id, x.motivo || "scartata"]));
+    const cur = loadSeries(); // riletto: intanto può essere arrivata un'altra serie
+    for (const x of cur) { if (ok.has(x.cid)) x.sent = true; else if (rej.has(x.cid)) x.rej = rej.get(x.cid); }
+    localStorage.setItem(STORE_KEY, JSON.stringify(cur));
+    renderSeries();
+    if (todo.length === 200) setTimeout(syncSeries, 0);
+  } catch {} finally { syncing = false; }
+}
+window.addEventListener("online", syncSeries);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncSeries(); });
+setInterval(syncSeries, 60000);
+setTimeout(syncSeries, 3000);
+
+// Tibia: vale quella di MV (uguale su tutti gli iPad); una modifica fatta qui senza rete parte al primo collegamento
+const TIBIA_MV_KEY = "sat_tibia_mv";
+function setProf(id, patch) {
+  const all = loadProfiles(); all[id] = { ...(all[id] || {}), ...patch };
+  try { localStorage.setItem(PROFILES_KEY, JSON.stringify(all)); } catch {}
+}
+async function tibiaToMv(id, v) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return;
+  try {
+    const r = await fetch(MV_API + "/squat-trainer/tibia", { method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ giocatore_id: id, tibia_cm: v }) });
+    if (r.ok) setProf(id, { tibiaPending: false });
+  } catch {}
+}
+async function tibiaFromMv(id) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return;
+  const pr = loadProfiles()[id] || {};
+  if (pr.tibiaPending && pr.tibiaCm) return tibiaToMv(id, pr.tibiaCm); // vince la modifica fatta qui
+  let map;
+  try {
+    const r = await fetch(MV_API + "/squat-trainer/tibia", { headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) return;
+    map = await r.json(); localStorage.setItem(TIBIA_MV_KEY, JSON.stringify(map));
+  } catch { return; }
+  const v = Number(map[id]);
+  if (v >= 20 && v <= 70) {
+    setProf(id, { tibiaCm: v, tibiaPending: false });
+    if (athlete?.id === id) { tibiaCm = v; tibiaIn.value = v; localStorage.setItem(TIBIA_KEY, String(v)); }
+  } else if (pr.tibiaCm) tibiaToMv(id, pr.tibiaCm); // MV non ce l'ha: le mando quella dell'iPad
+}
 
 // ---------- Recupero ----------
 const recValEl = document.getElementById("recVal");

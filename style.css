@@ -159,3 +159,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .tile img, .tile .noimg { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.12); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .tile .noimg { display: flex; align-items: center; justify-content: center; font-size: 36px; color: rgba(255,255,255,.75); }
 .tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#seriesList .sync { float: right; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+#seriesList .sync.ok { color: #22c55e; background: rgba(34,197,94,.12); }
+#seriesList .sync.wait { color: #f5a524; background: rgba(245,165,36,.12); }
+#seriesList .sync.ko { color: #ff5a5f; background: rgba(255,90,95,.12); }
