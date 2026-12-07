@@ -25,7 +25,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "24";
+const BUILD = "25";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -858,6 +858,80 @@ function setupCollect(lm, s) {
   showSetup(r);
 }
 
+// ---------- Area di analisi (ROI) ----------
+// Rettangolo spostabile/ridimensionabile: il modello vede solo il ritaglio, il resto è oscurato.
+// Coordinate normalizzate sul frame intero, salvate in localStorage.
+const ROI_KEY = "sat_roi";
+const ROI_MIN = 0.15;
+let roi = { on: false, x: 0.3, y: 0.05, w: 0.4, h: 0.9 };
+try { Object.assign(roi, JSON.parse(localStorage.getItem(ROI_KEY)) || {}); } catch {}
+const roiBtn = document.getElementById("roiBtn");
+const roiCanvas = document.createElement("canvas");
+const roiCtx = roiCanvas.getContext("2d");
+function roiSave() { localStorage.setItem(ROI_KEY, JSON.stringify(roi)); }
+function roiUi() { roiBtn.textContent = roi.on ? "On" : "Off"; roiBtn.classList.toggle("on", roi.on); }
+roiUi();
+roiBtn.addEventListener("click", () => { roi.on = !roi.on; roiSave(); roiUi(); segBuf = []; });
+
+// Ritaglio del frame da passare a MediaPipe
+function roiInput() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const w = Math.max(1, Math.round(roi.w * vw)), h = Math.max(1, Math.round(roi.h * vh));
+  if (roiCanvas.width !== w || roiCanvas.height !== h) { roiCanvas.width = w; roiCanvas.height = h; }
+  roiCtx.drawImage(video, Math.round(roi.x * vw), Math.round(roi.y * vh), w, h, 0, 0, w, h);
+  return roiCanvas;
+}
+// Landmark del ritaglio → coordinate normalizzate del frame intero
+function roiRemap(lm) {
+  return lm.map(p => ({ ...p, x: roi.x + p.x * roi.w, y: roi.y + p.y * roi.h }));
+}
+// Oscura il fuori-area, bordo e maniglia di ridimensionamento (angolo in basso a destra)
+function drawRoi() {
+  const W = canvas.width, H = canvas.height;
+  const x = roi.x * W, y = roi.y * H, w = roi.w * W, h = roi.h * H, u = H / 120;
+  ctx.save();
+  ctx.fillStyle = "rgba(60,60,60,0.65)";
+  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill("evenodd");
+  ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 0.4 * u;
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.moveTo(x + w, y + h); ctx.lineTo(x + w - 5 * u, y + h); ctx.lineTo(x + w, y + h - 5 * u); ctx.fill();
+  ctx.restore();
+}
+// Tocco sul canvas → coordinate normalizzate del frame (il canvas è in object-fit: contain)
+function roiPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  const k = Math.min(r.width / canvas.width, r.height / canvas.height);
+  const ox = (r.width - canvas.width * k) / 2, oy = (r.height - canvas.height * k) / 2;
+  return [(e.clientX - r.left - ox) / (canvas.width * k), (e.clientY - r.top - oy) / (canvas.height * k)];
+}
+let roiDrag = null;
+canvas.addEventListener("pointerdown", e => {
+  if (!roi.on || !canvas.width) return;
+  const [px0, py0] = roiPoint(e);
+  const nearCorner = Math.abs(px0 - (roi.x + roi.w)) < 0.06 && Math.abs(py0 - (roi.y + roi.h)) < 0.08;
+  const inside = px0 >= roi.x && px0 <= roi.x + roi.w && py0 >= roi.y && py0 <= roi.y + roi.h;
+  if (!nearCorner && !inside) return;
+  roiDrag = { mode: nearCorner ? "size" : "move", px0, py0, r0: { ...roi } };
+  canvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+canvas.addEventListener("pointermove", e => {
+  if (!roiDrag) return;
+  const [px1, py1] = roiPoint(e);
+  const dx = px1 - roiDrag.px0, dy = py1 - roiDrag.py0, r0 = roiDrag.r0;
+  if (roiDrag.mode === "move") {
+    roi.x = Math.min(Math.max(r0.x + dx, 0), 1 - r0.w);
+    roi.y = Math.min(Math.max(r0.y + dy, 0), 1 - r0.h);
+  } else {
+    roi.w = Math.min(Math.max(r0.w + dx, ROI_MIN), 1 - r0.x);
+    roi.h = Math.min(Math.max(r0.h + dy, ROI_MIN), 1 - r0.y);
+  }
+});
+const roiEnd = () => { if (roiDrag) { roiDrag = null; segBuf = []; roiSave(); } };
+canvas.addEventListener("pointerup", roiEnd);
+canvas.addEventListener("pointercancel", roiEnd);
+
 // ---------- Loop ----------
 // Frame anomalo: femore o tibia (px) fuori ±15% dalla mediana recente.
 // Dopo 10 scarti di fila la mediana si azzera (l'atleta si è spostato davvero).
@@ -888,11 +962,13 @@ function processFrame(now, meta) {
     const dMt = Number.isFinite(mt) && Number.isFinite(lastMT) ? mt - lastMT : NaN;
     frameT += dMt > 0 && dMt < 0.5 ? dMt : (lastClk ? Math.max(clk - lastClk, 1e-3) : 0);
     lastMT = mt; lastClk = clk;
-    const res = landmarker.detectForVideo(video, performance.now());
+    const useRoi = roi.on;
+    const res = landmarker.detectForVideo(useRoi ? roiInput() : video, performance.now());
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    if (useRoi) drawRoi();
 
-    const lm = res.landmarks?.[0];
+    const lm = res.landmarks?.[0] && (useRoi ? roiRemap(res.landmarks[0]) : res.landmarks[0]);
     if (lm) {
       const s = pickSide(lm);
       const idx = s === "SX" ? LEFT : RIGHT;
