@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "30";
+const BUILD = "31";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -520,6 +520,24 @@ function selectAthlete(g) {
   renderAthlete();
   renderSeries();
   athOverlay.classList.add("hidden");
+  bodyFromMv(g.id);
+}
+// Peso corporeo dall'ultima BIA in MV (ultimi 180 giorni); senza rete o senza misura resta quello dell'iPad
+async function bodyFromMv(id) {
+  bodyIn.title = "";
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return;
+  try {
+    const from = new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10);
+    const r = await fetch(MV_API + "/bia?giocatore_id=" + id + "&data_from=" + from, { headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) return;
+    const row = (await r.json()).find(b => Number(b.peso) > 0);
+    if (!row || athlete?.id !== id) return;
+    const kg = Math.round(Number(row.peso) * 10) / 10;
+    bodyKg = kg; bodyIn.value = kg; localStorage.setItem(BODY_KEY, String(kg));
+    saveProfile({ bodyKg: kg });
+    bodyIn.title = "Ultima BIA in MV: " + String(row.data).slice(0, 10);
+  } catch {}
 }
 function renderGrid(list) {
   athGrid.innerHTML = "";
