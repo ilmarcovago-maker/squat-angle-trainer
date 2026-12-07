@@ -10,7 +10,7 @@ const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url)
 // La versione nuova del service worker resta in attesa: pallino rosso sull'ingranaggio e si applica
 // solo con "Aggiorna ora". All'apertura dell'app la pagina è già nuova (navigazione dalla rete),
 // quindi un SW in attesa trovato all'avvio si attiva subito, senza ricaricare.
-const updBtn = document.getElementById("updBtn"), updBox = document.getElementById("updBox");
+const updBtn = document.getElementById("updBtn"), setBox = document.getElementById("setBox");
 const updTxt = document.getElementById("updTxt"), updNow = document.getElementById("updNow");
 let updReg = null, updAsked = false;
 function updUi() {
@@ -18,8 +18,9 @@ function updUi() {
   updBtn.classList.toggle("dot", ready);
   updTxt.textContent = ready ? "Nuova versione disponibile" : `Versione ${BUILD} · aggiornata`;
   updNow.textContent = ready ? "Aggiorna ora" : "Controlla";
+  updNow.classList.toggle("ready", ready);
 }
-updBtn.addEventListener("click", () => { updBox.classList.toggle("hidden"); updUi(); });
+updBtn.addEventListener("click", () => { setBox.classList.toggle("hidden"); updUi(); mvUi(); }); // ingranaggio = pannello Impostazioni
 updNow.addEventListener("click", () => {
   if (!updReg?.waiting) { updTxt.textContent = "Controllo…"; updReg?.update().catch(() => {}).finally(() => setTimeout(updUi, 1500)); return; }
   let busy = false;
@@ -49,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "27";
+const BUILD = "28";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -314,8 +315,15 @@ sessBtn.addEventListener("click", () => {
   sessBtn.classList.toggle("on", active);
 });
 
+// Beep on/off (soglia angolo e fine recupero), dal pannello Impostazioni
+const BEEP_KEY = "sat_beep";
+let beepOn = localStorage.getItem(BEEP_KEY) !== "0";
+const beepBtn = document.getElementById("beepBtn");
+function beepUi() { beepBtn.textContent = beepOn ? "On" : "Off"; beepBtn.classList.toggle("on", beepOn); }
+beepUi();
+beepBtn.addEventListener("click", () => { beepOn = !beepOn; localStorage.setItem(BEEP_KEY, beepOn ? "1" : "0"); beepUi(); });
 function beep(freq = 1000, dur = 0.2, delay = 0) {
-  if (!audioCtx) return;
+  if (!audioCtx || !beepOn) return;
   const t = audioCtx.currentTime + delay;
   const osc = audioCtx.createOscillator();
   const g = audioCtx.createGain();
@@ -528,6 +536,17 @@ async function loadRoster(force) {
     athMsg.textContent = cached.length ? "Senza rete: rosa salvata" : "Rosa non raggiungibile (" + e.message + ")";
   }
 }
+// Accesso MV Performance dal pannello Impostazioni: Esci toglie il token, Accedi apre il login nel mosaico
+const mvBtn = document.getElementById("mvBtn");
+function mvUi() {
+  const on = !!localStorage.getItem(TOKEN_KEY);
+  mvBtn.textContent = on ? "Esci" : "Accedi";
+  document.getElementById("mvMsg").textContent = on ? "Connesso" : "Non connesso";
+}
+mvBtn.addEventListener("click", () => {
+  if (localStorage.getItem(TOKEN_KEY)) { localStorage.removeItem(TOKEN_KEY); mvUi(); return; }
+  openMosaic("scegli"); showLogin();
+});
 document.getElementById("mvLoginBtn").addEventListener("click", async () => {
   const username = document.getElementById("mvUser").value.trim();
   const password = document.getElementById("mvPass").value;
@@ -538,6 +557,7 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
                                                   body: JSON.stringify({ username, password }) });
     if (!r.ok) { athMsg.textContent = "Utente o password errati"; return; }
     localStorage.setItem(TOKEN_KEY, (await r.json()).token);
+    mvUi();
     document.getElementById("mvPass").value = "";
     mvLogin.classList.add("hidden");
     loadRoster(true);
