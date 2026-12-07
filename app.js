@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "41";
+const BUILD = "42";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -122,6 +122,10 @@ const SEG_TOL = 0.15;    // scarto frame se femore/tibia cambiano > 15% dalla me
 const SEG_N = 15;        // frame buoni usati per la mediana
 let segBuf = [];         // [[femorePx, tibiaPx], ...] del lato corrente
 let segBad = 0;
+// Rapporto femore/tibia fisso per la serie: misurato in piedi (ginocchio ≥ RATIO_STAND) nei primi RATIO_N frame dopo Start serie.
+// Poi un frame con rapporto fuori ±RATIO_TOL (anca o caviglia perse) è scartato, senza mai riazzerare il riferimento.
+const RATIO_STAND = 160, RATIO_N = 20, RATIO_TOL = 0.12;
+let refRatio = null, ratioBuf = [];
 let lastLeg = null;      // ultimo arto disegnato (per i frame scartati)          // frame scartati di fila
 let fpsCount = 0, fpsT0 = performance.now();
 
@@ -333,7 +337,7 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; repTT = []; repThigh = []; poseBuf = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
+    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; repTT = []; repThigh = []; poseBuf = []; refRatio = null; ratioBuf = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
     hideSummary();
@@ -1279,6 +1283,7 @@ function segOutlier(lm, [h, k, a]) {
   const W = canvas.width, Hh = canvas.height;
   const fem = Math.hypot((lm[h].x - lm[k].x) * W, (lm[h].y - lm[k].y) * Hh);
   const tib = Math.hypot((lm[k].x - lm[a].x) * W, (lm[k].y - lm[a].y) * Hh);
+  if (refRatio != null) return tib === 0 || Math.abs(fem / tib / refRatio - 1) > RATIO_TOL;
   if (segBuf.length >= 5) {
     const mf = median(segBuf.map(x => x[0])), mt = median(segBuf.map(x => x[1]));
     if (Math.abs(fem - mf) > SEG_TOL * mf || Math.abs(tib - mt) > SEG_TOL * mt) {
@@ -1317,7 +1322,13 @@ function processFrame(now, meta) {
       if (s !== filterSide) segBuf = [];
       let raw = kneeAngle(lm, idx);
       const bad = raw != null && s === filterSide && segOutlier(lm, idx);
-      if (raw != null && s !== filterSide) segOutlier(lm, idx);
+      if (raw != null && s !== filterSide) { segOutlier(lm, idx); refRatio = null; ratioBuf = []; }
+      if (active && refRatio == null && raw != null && !bad && raw >= RATIO_STAND) {
+        const W = canvas.width, Hh = canvas.height, [h, k, a] = idx;
+        const tb = Math.hypot((lm[k].x - lm[a].x) * W, (lm[k].y - lm[a].y) * Hh);
+        if (tb > 0) ratioBuf.push(Math.hypot((lm[h].x - lm[k].x) * W, (lm[h].y - lm[k].y) * Hh) / tb);
+        if (ratioBuf.length >= RATIO_N) refRatio = median(ratioBuf);
+      }
       if (s !== filterSide || raw == null) { angleFilter.reset(); hipFilter.reset(); filterSide = s; }
       if (bad) { // frame scartato: resta l'ultimo valore buono
         if (lastLeg) drawLeg(...lastLeg);
