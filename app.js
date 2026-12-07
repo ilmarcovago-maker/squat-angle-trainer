@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "39";
+const BUILD = "40";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -870,6 +870,16 @@ function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 // Semafori tecnica per ripetizione (soglie proposte, da validare): 0 verde, 1 giallo, 2 rosso, null = n.d.
 function ttLevel(v) { return v == null ? null : v > 20 || v < -15 ? 2 : v > 10 || v < -10 ? 1 : 0; }
 function thighLevel(v) { return v == null ? null : v < -10 ? 2 : v < 0 ? 1 : 0; }
+// Indice qualità 0-100 per ripetizione = sottopunteggio peggiore (tronco−tibia, coscia), coerente coi semafori.
+// Dentro il verde = 100; giallo da 99 a 50 (lineare fino al limite col rosso); rosso da 49 a 0 (0 = 10° oltre quel limite).
+function subScore(d, w) { return d <= 0 ? 100 : d <= w ? 100 - 50 * d / w : Math.max(0, 50 - 5 * (d - w)); }
+function repScore(tt, th) {
+  const p = [];
+  if (tt != null) p.push(tt > 10 ? subScore(tt - 10, 10) : tt < -10 ? subScore(-10 - tt, 5) : 100);
+  if (th != null) p.push(subScore(-th, 10));
+  return p.length ? Math.floor(Math.min(...p)) : null;
+}
+function scoreLevel(q) { return q == null ? null : q >= 100 ? 0 : q >= 50 ? 1 : 2; }
 function dot(l) { return l == null ? "" : `<i class="sem s${l}"></i>`; }
 function sgn(v) { return v == null ? "–" : (v > 0 ? "+" : "") + v + "°"; }
 function velCls(s) {
@@ -976,7 +986,7 @@ function openSerie(cid) {
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
     <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
-    <td>${dot(ttLevel(s.repTT?.[k]))}${sgn(s.repTT?.[k])}</td><td>${dot(thighLevel(s.repThigh?.[k]))}${sgn(s.repThigh?.[k])}</td>
+    <td>${(q => q == null ? "–" : dot(scoreLevel(q)) + q)(repScore(s.repTT?.[k], s.repThigh?.[k]))}</td>
     <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
   document.getElementById("serInfo").innerHTML = techInfo(s);
   document.getElementById("serInfoBtn").classList.toggle("hidden", !(s.repTT || s.repThigh));
@@ -990,11 +1000,13 @@ function techInfo(s) {
   const med = a => { const v = a.filter(x => x != null).sort((x, y) => x - y); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
   const cnt = (a, lv) => { const l = a.map(lv); return { y: l.filter(x => x === 1).length, r: l.filter(x => x === 2).length, n: l.filter(x => x != null).length }; };
   const head = (name, a, lv) => { const c = cnt(a, lv), m = med(a), worst = c.r ? 2 : c.y ? 1 : m == null ? null : 0;
-    return `<h3>${dot(worst)}${name}</h3><p class="iv">Mediana ${sgn(m)} · su ${c.n} rep: verdi ${c.n - c.y - c.r}, gialle ${c.y}, rosse ${c.r}</p>`; };
+    return `<h3>${dot(worst)}${name}</h3><p class="iv">Per rep: ${a.map(sgn).join("  ")}<br>Mediana ${sgn(m)} · su ${c.n} rep: verdi ${c.n - c.y - c.r}, gialle ${c.y}, rosse ${c.r}</p>`; };
   const tt = s.repTT || [], th = s.repThigh || [];
   const ttHi = tt.filter(v => v != null && v > 10).length, ttLo = tt.filter(v => v != null && v < -10).length;
   const thLo = th.filter(v => v != null && v < 0).length;
-  let h = head("Tronco−tibia", tt, ttLevel)
+  const qs = (s.repMins || []).map((_, k) => repScore(tt[k], th[k])), qm = med(qs);
+  let h = `<h3>${dot(scoreLevel(qm))}Qualità ${qm ?? "–"}/100 (mediana)</h3><p>Per ogni ripetizione vale il parametro peggiore tra i due qui sotto: 100 = entrambi nel verde, 99-50 = giallo, sotto 50 = rosso (0 = 10° oltre il limite del rosso).</p>`
+    + head("Tronco−tibia", tt, ttLevel)
     + `<p>Differenza tra inclinazione del tronco (spalla-anca) e della tibia (ginocchio-caviglia) al bottom. Entro ±10° il carico è bilanciato tra anca e ginocchio (Barrack 2021; Straub &amp; Powers 2024).<br>Soglie: verde −10/+10°, giallo +10/+20° o −10/−15°, rosso oltre.</p>`;
   if (ttHi) h += `<p><b>Positivo (${ttHi} rep): tronco più inclinato della tibia</b>, carico spostato su anca e schiena.<br>Cause probabili: dorsiflessione di caviglia limitata, femore lungo / tronco corto, posizione low-bar, quadricipite debole.<br>Lavoro: knee-to-wall, rialzo del tallone, goblet e front squat, tempo eccentrico, cue "petto avanti", rinforzo quadricipite.</p>`;
   if (ttLo) h += `<p><b>Negativo (${ttLo} rep): tibia più inclinata del tronco</b>, carico spostato sul ginocchio.<br>Controllare se il tallone si alza o il peso va sull'avampiede (atteso nel front squat).<br>Lavoro: cue "spingi coi talloni", stance e apertura piedi moderate (~spalle, ~20°).</p>`;
