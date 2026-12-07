@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "32";
+const BUILD = "33";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -311,6 +311,8 @@ sessBtn.addEventListener("click", () => {
     saveSeries();
     startRecovery();
   }
+  if (active) serieStart = Date.now();
+  renderTraining();
   renderLiveBars();
   sessBtn.textContent = active ? "Fine serie" : "Start serie";
   sessBtn.classList.toggle("on", active);
@@ -702,14 +704,17 @@ function renderLiveBars() {
   if (active && repVels.length) drawBars(liveBars, repVels);
 }
 
+// Il tempo scorre SOLO durante una serie (durata della serie); fuori dalla serie restano serie e rep di oggi
+let serieStart = 0;
 function renderTraining() {
   clearInterval(trainTick); trainTick = null;
   trainInfo.classList.toggle("hidden", !training);
   if (!training) return;
+  const tot = `${training.series} serie · ${training.reps} rep`;
+  if (!active) { trainInfo.textContent = tot; return; }
   const upd = () => {
-    const sec = Math.max(0, Math.round((Date.now() - new Date(training.start).getTime()) / 1000));
-    const mm = String(Math.floor(sec / 60)).padStart(2, "0"), ss = String(sec % 60).padStart(2, "0");
-    trainInfo.textContent = `${training.athlete} · ${mm}:${ss} · ${training.series} serie · ${training.reps} rep`;
+    const sec = Math.max(0, Math.round((Date.now() - serieStart) / 1000));
+    trainInfo.textContent = `Serie in corso ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · ${tot}`;
   };
   upd(); trainTick = setInterval(upd, 1000);
 }
@@ -886,6 +891,8 @@ function stopRecovery() {
   cdEl.classList.add("hidden");
   document.getElementById("sumRec").textContent = "";
 }
+// Allenamento rimasto aperto da un altro giorno: chiuso all'avvio (resta nello storico sat_trainings)
+if (training && new Date(training.start).toDateString() !== new Date().toDateString()) stopTraining(false);
 
 // ---------- Controllo posizione iPad (una volta, atleta in piedi di lato per 2 s) ----------
 const SETUP_KEY = "sat_setup";
