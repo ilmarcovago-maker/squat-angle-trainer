@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "28";
+const BUILD = "29";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -297,6 +297,7 @@ sessBtn.addEventListener("click", () => {
   // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume();
+  if (!active && voiceOn && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("")); // sblocca la voce su iOS
   if (!active && !training && !startTraining()) return; // la serie parte dentro un allenamento
   active = !active;
   armed = true;
@@ -322,6 +323,19 @@ const beepBtn = document.getElementById("beepBtn");
 function beepUi() { beepBtn.textContent = beepOn ? "On" : "Off"; beepBtn.classList.toggle("on", beepOn); }
 beepUi();
 beepBtn.addEventListener("click", () => { beepOn = !beepOn; localStorage.setItem(BEEP_KEY, beepOn ? "1" : "0"); beepUi(); });
+// Voce "Più veloce" on/off (Impostazioni)
+const VOICE_KEY = "sat_voice";
+let voiceOn = localStorage.getItem(VOICE_KEY) !== "0";
+const voiceBtn = document.getElementById("voiceBtn");
+function voiceUi() { voiceBtn.textContent = voiceOn ? "On" : "Off"; voiceBtn.classList.toggle("on", voiceOn); }
+voiceUi();
+voiceBtn.addEventListener("click", () => { voiceOn = !voiceOn; localStorage.setItem(VOICE_KEY, voiceOn ? "1" : "0"); voiceUi(); });
+function speak(txt) {
+  if (!voiceOn || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(txt);
+  u.lang = "it-IT"; u.rate = 1.05;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
 function beep(freq = 1000, dur = 0.2, delay = 0) {
   if (!audioCtx || !beepOn) return;
   const t = audioCtx.currentTime + delay;
@@ -408,6 +422,7 @@ function checkThreshold(angle, lm, idx, hipYn) {
     const vm = concentricVmax();
     repVmax.push(vm == null ? null : Math.round(vm * 100) / 100);
     velEl.textContent = v == null ? "--" : v.toFixed(2);
+    if (vminTarget > 0 && v != null && v < vminTarget) speak("Più veloce");
     renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
@@ -808,7 +823,7 @@ function setRec(v) {
   recSec = Math.max(REC_MIN, Math.min(REC_MAX, v));
   recValEl.textContent = `${recSec}s`;
 }
-// ---------- Velocità minima (0 = spenta): colora verde/rosso le velocità ----------
+// ---------- Velocità minima (0 = spenta): colora verde/rosso le velocità, sotto la voce dice "Più veloce" ----------
 const VMIN_KEY = "sat_vmin";
 const vminValEl = document.getElementById("vminVal");
 let vminTarget = Number(localStorage.getItem(VMIN_KEY)) || 0;
