@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="34">
+  <meta name="app-build" content="35">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=35">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -85,7 +85,8 @@
 
       <button id="sessBtn">Start serie</button>
 
-      <div class="secHd"><h2>Serie di oggi</h2><button id="anaBtn">Analisi</button></div>
+      <div class="secHd"><h2>Serie di oggi</h2><span class="secBtns"><button id="sendBtn">Invia a MV</button><button id="anaBtn">Analisi</button></span></div>
+      <div id="sendMsg"></div>
       <ul id="seriesList"></ul>
     </aside>
 
@@ -102,6 +103,16 @@
       </div>
       <p id="athMsg"></p>
       <div id="athGrid"></div>
+    </div>
+
+    <div id="serOverlay" class="hidden">
+      <div class="serBox">
+        <div class="serHd"><div><h2 id="serTitle"></h2><p id="serSub"></p></div><button id="serClose">Chiudi</button></div>
+        <table class="serTab"><thead><tr><th>Rep</th><th>Angolo min</th><th>Vel. media</th><th>Vel. max</th><th>Potenza W</th><th></th></tr></thead>
+          <tbody id="serReps"></tbody></table>
+        <p id="serLock" class="hidden">Serie già inviata a MV: non si modifica più.</p>
+        <div class="serBtns"><button id="serDel">Elimina serie</button><button id="serSend">Invia a MV</button></div>
+      </div>
     </div>
 
     <div id="anaOverlay" class="hidden">
@@ -126,6 +137,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=34"></script>
+  <script type="module" src="app.js?v=35"></script>
 </body>
 </html>

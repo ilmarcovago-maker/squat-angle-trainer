@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "34";
+const BUILD = "35";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -459,6 +459,11 @@ function mean(arr, dec) {
   return Math.round(v.reduce((s, x) => s + x, 0) / v.length * k) / k;
 }
 function loadSeries() {
+  const all = loadSeriesRaw();
+  if (all.some(x => !x.cid)) { all.forEach(x => { if (!x.cid) x.cid = newId(); }); try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); } catch {} }
+  return all;
+}
+function loadSeriesRaw() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
 }
 function saveSeries() {
@@ -485,7 +490,6 @@ function saveSeries() {
     minAng: Math.min(pr.minAng ?? Infinity, ...repMins),
     vmax: vms.length ? Math.max(pr.vmax ?? 0, ...vms) : pr.vmax ?? null });
   renderSeries();
-  syncSeries();
 }
 // ---------- Pannello: atleta, filtri, lista ----------
 const ATHLETE_KEY = "sat_athlete";
@@ -612,7 +616,7 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
                                                   body: JSON.stringify({ username, password }) });
     if (!r.ok) { athMsg.textContent = "Utente o password errati"; return; }
     localStorage.setItem(TOKEN_KEY, (await r.json()).token);
-    mvUi(); syncSeries();
+    mvUi();
     document.getElementById("mvPass").value = "";
     mvLogin.classList.add("hidden");
     loadRoster(true);
@@ -844,10 +848,12 @@ function renderSeries() {
       <div class="st"><div><b>${s.reps}</b><span>rep</span></div>
         <div><b>${s.barKg ? s.barKg : "–"}</b><span>carico kg</span></div>
         <div><b class="${velCls(s)}">${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
+    li.addEventListener("click", () => openSerie(s.cid));
     ul.appendChild(li);
   }
+  renderSendBtn();
 }
-renderSeries();
+// (primo disegno dell'elenco più sotto, dopo vminTarget: prima dava errore all'avvio)
 
 // ---------- MV Performance: invio serie (coda) e tibia ----------
 // Le serie restano sempre sull'iPad; quelle con l'atleta di MV partono quando c'è rete (anche dopo ore).
@@ -862,7 +868,7 @@ function syncBadge(s) {
   if (s.athleteId == null) return "";
   if (s.sent) return ' <span class="sync ok" title="Salvata in MV">✓ MV</span>';
   if (s.rej) return ` <span class="sync ko" title="${esc(s.rej)}">⚠ MV</span>`;
-  return ' <span class="sync wait" title="In attesa di invio a MV">⏳</span>';
+  return ' <span class="sync wait" title="Da inviare a MV">da inviare</span>';
 }
 function toMv(s) {
   const n = v => (v == null || !isFinite(v) ? null : v);
@@ -873,34 +879,106 @@ function toMv(s) {
     allenamento_id: s.trainingId != null ? String(s.trainingId) : null, app_versione: BUILD };
 }
 let syncing = false;
-async function syncSeries() {
+// Invio a MV quando lo decide l'utente: tutte le serie da inviare, oppure una sola (cid)
+async function syncSeries(onlyCid) {
   const token = localStorage.getItem(TOKEN_KEY);
-  if (!token || syncing || !navigator.onLine) return;
+  if (!token) { sendMsg("Accedi a MV dall'ingranaggio"); return; }
+  if (syncing) return;
   const all = loadSeries();
-  let fix = false;
-  for (const x of all) if (x.athleteId != null && !x.cid) { x.cid = newId(); fix = true; } // serie salvate prima della v34
-  if (fix) localStorage.setItem(STORE_KEY, JSON.stringify(all));
-  const todo = all.filter(x => x.athleteId != null && !x.sent && !x.rej).slice(0, 200);
-  if (!todo.length) return;
-  syncing = true;
+  const todo = all.filter(x => x.athleteId != null && !x.sent && (!onlyCid || x.cid === onlyCid)).slice(0, 200);
+  if (!todo.length) { sendMsg("Niente da inviare"); return; }
+  syncing = true; sendMsg("Invio…");
   try {
     const r = await fetch(MV_API + "/squat-trainer/serie", { method: "POST",
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ serie: todo.map(toMv) }) });
-    if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); mvUi(); return; }
-    if (!r.ok) return; // MV non raggiungibile o in avvio: si riprova
+    if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); mvUi(); sendMsg("Accesso scaduto: rientra in MV"); return; }
+    if (r.status === 403) { sendMsg("Il tuo utente MV non ha Forza in modifica"); return; }
+    if (!r.ok) { sendMsg("MV non raggiungibile, riprova tra poco"); return; }
     const res = await r.json();
     const ok = new Set(res.ok || []), rej = new Map((res.scartate || []).map(x => [x.client_id, x.motivo || "scartata"]));
     const cur = loadSeries(); // riletto: intanto può essere arrivata un'altra serie
-    for (const x of cur) { if (ok.has(x.cid)) x.sent = true; else if (rej.has(x.cid)) x.rej = rej.get(x.cid); }
+    for (const x of cur) { if (ok.has(x.cid)) { x.sent = true; delete x.rej; } else if (rej.has(x.cid)) x.rej = rej.get(x.cid); }
     localStorage.setItem(STORE_KEY, JSON.stringify(cur));
-    renderSeries();
-    if (todo.length === 200) setTimeout(syncSeries, 0);
-  } catch {} finally { syncing = false; }
+    sendMsg(`Inviate ${ok.size}` + (rej.size ? ` · ${rej.size} rifiutate` : ""));
+    if (serCid) openSerie(serCid);
+  } catch { sendMsg("Senza rete: riprova"); } finally { syncing = false; renderSeries(); }
 }
-window.addEventListener("online", syncSeries);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) syncSeries(); });
-setInterval(syncSeries, 60000);
-setTimeout(syncSeries, 3000);
+let sendMsgT = 0;
+function sendMsg(t) {
+  const el = document.getElementById("sendMsg"); el.textContent = t;
+  clearTimeout(sendMsgT); sendMsgT = setTimeout(() => { el.textContent = ""; }, 4000);
+}
+function renderSendBtn() {
+  const sendBtn = document.getElementById("sendBtn");
+  const n = loadSeries().filter(x => x.athleteId != null && !x.sent).length;
+  sendBtn.textContent = n ? `Invia a MV (${n})` : "Invia a MV";
+  sendBtn.classList.toggle("ready", n > 0);
+}
+document.getElementById("sendBtn").addEventListener("click", () => syncSeries());
+
+// ---------- Dettaglio serie: elimina ripetizione / serie, invio della sola serie ----------
+const serEl = document.getElementById("serOverlay");
+let serCid = null;
+function saveAll(all) { try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); } catch (e) { console.error(e); } }
+function openSerie(cid) {
+  const s = loadSeries().find(x => x.cid === cid);
+  if (!s) { closeSerie(); return; }
+  serCid = cid;
+  const d = new Date(s.ts), locked = !!s.sent;
+  document.getElementById("serTitle").textContent = `${s.athlete || "—"} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`;
+  document.getElementById("serSub").textContent = `${s.reps} rep · ${s.barKg ? s.barKg + " kg" : "senza carico"} · vel. media ${s.meanVel == null ? "–" : s.meanVel.toFixed(2)} m/s`
+    + (locked ? " · inviata a MV" : s.rej ? " · rifiutata da MV: " + s.rej : "");
+  const f = (v, k) => v == null ? "–" : v.toFixed(k);
+  document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
+    <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
+    <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
+    <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
+  document.getElementById("serDel").classList.toggle("hidden", locked);
+  document.getElementById("serSend").classList.toggle("hidden", locked || s.athleteId == null);
+  document.getElementById("serLock").classList.toggle("hidden", !locked);
+  serEl.classList.remove("hidden");
+}
+function closeSerie() { serEl.classList.add("hidden"); serCid = null; armDel(null); }
+// Doppio tocco per eliminare (niente finestre del browser)
+let armedDel = null, armT = 0;
+function armDel(btn) {
+  document.querySelectorAll("#serOverlay .armed").forEach(b => { b.classList.remove("armed"); if (b.dataset.lbl) b.textContent = b.dataset.lbl; });
+  armedDel = btn; clearTimeout(armT);
+  if (!btn) return;
+  btn.dataset.lbl = btn.textContent; btn.classList.add("armed");
+  btn.textContent = btn.id === "serDel" ? "Tocca ancora per eliminare" : "Elimina?";
+  armT = setTimeout(() => armDel(null), 3000);
+}
+function recompute(s) {
+  const vv = (s.repVels || []).filter(v => v != null), pp = (s.repPows || []).filter(v => v != null), vm = (s.repVmax || []).filter(v => v != null);
+  s.reps = (s.repMins || []).length;
+  s.meanVel = vv.length ? Math.round(vv.reduce((a, b) => a + b, 0) / vv.length * 100) / 100 : null;
+  s.meanPow = pp.length ? Math.round(pp.reduce((a, b) => a + b, 0) / pp.length) : null;
+  s.maxVmax = vm.length ? Math.max(...vm) : null;
+}
+function fixTraining(s, dSeries, dReps) {
+  if (training && s.trainingId === training.id) { training.series += dSeries; training.reps += dReps; saveTraining(); }
+}
+document.getElementById("serReps").addEventListener("click", e => {
+  const b = e.target.closest(".del"); if (!b) return;
+  if (armedDel !== b) { armDel(b); return; }
+  const all = loadSeries(), s = all.find(x => x.cid === serCid); if (!s || s.sent) return;
+  const k = Number(b.dataset.k);
+  for (const key of ["repMins", "repVels", "repVmax", "repPows"]) if (Array.isArray(s[key])) s[key].splice(k, 1);
+  recompute(s);
+  if (s.reps === 0) { all.splice(all.indexOf(s), 1); fixTraining(s, -1, -1); saveAll(all); closeSerie(); renderSeries(); return; }
+  fixTraining(s, 0, -1);
+  saveAll(all); renderSeries(); openSerie(serCid);
+});
+document.getElementById("serDel").addEventListener("click", e => {
+  if (armedDel !== e.currentTarget) { armDel(e.currentTarget); return; }
+  const all = loadSeries(), i = all.findIndex(x => x.cid === serCid); if (i < 0 || all[i].sent) return;
+  fixTraining(all[i], -1, -all[i].reps);
+  all.splice(i, 1); saveAll(all); closeSerie(); renderSeries();
+});
+document.getElementById("serSend").addEventListener("click", () => syncSeries(serCid));
+document.getElementById("serClose").addEventListener("click", closeSerie);
+renderSendBtn();
 
 // Tibia: vale quella di MV (uguale su tutti gli iPad); una modifica fatta qui senza rete parte al primo collegamento
 const TIBIA_MV_KEY = "sat_tibia_mv";
@@ -955,6 +1033,7 @@ function setVmin(v, save = true) {
 document.getElementById("vminMinus").addEventListener("click", () => setVmin(vminTarget - 0.05));
 document.getElementById("vminPlus").addEventListener("click",  () => setVmin(vminTarget + 0.05));
 setVmin(vminTarget, false);
+renderSeries();
 
 document.getElementById("recMinus").addEventListener("click", () => setRec(recSec - REC_STEP));
 document.getElementById("recPlus").addEventListener("click",  () => setRec(recSec + REC_STEP));

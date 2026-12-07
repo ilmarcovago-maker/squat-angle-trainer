@@ -161,5 +161,31 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #seriesList .sync { float: right; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
 #seriesList .sync.ok { color: #22c55e; background: rgba(34,197,94,.12); }
-#seriesList .sync.wait { color: #f5a524; background: rgba(245,165,36,.12); }
+#seriesList .sync.wait { color: #c7c8cc; background: rgba(255,255,255,.08); }
 #seriesList .sync.ko { color: #ff5a5f; background: rgba(255,90,95,.12); }
+#seriesList li { cursor: pointer; }
+.secBtns { display: flex; gap: 8px; }
+#sendBtn { font-size: 14px; font-weight: 600; padding: 7px 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 999px; background: #1a1b1f; color: #f2f2f4; font-family: inherit; }
+#sendBtn.ready { background: #e30613; border-color: #e30613; color: #fff; }
+#sendMsg { font-size: 13px; color: #c7c8cc; text-align: right; min-height: 0; }
+#sendMsg:not(:empty) { padding-top: 6px; }
+/* Dettaglio serie (vetro sopra la camera) */
+#serOverlay { position: fixed; inset: 0; z-index: 22; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(8,9,11,.55); backdrop-filter: blur(24px) saturate(1.3); -webkit-backdrop-filter: blur(24px) saturate(1.3); color: #fff; }
+.serBox { width: min(680px, 100%); max-height: 100%; overflow-y: auto; background: rgba(26,27,31,.92); border: 1px solid rgba(255,255,255,.1); border-radius: 24px; padding: 20px 22px; }
+.serHd { display: flex; align-items: flex-start; gap: 12px; }
+.serHd > div { flex: 1; }
+.serHd h2 { font-size: 24px; font-weight: 700; }
+#serSub { font-size: 14px; color: #a1a3aa; margin-top: 4px; }
+#serClose, .serBtns button { font-family: inherit; font-size: 16px; font-weight: 600; padding: 11px 18px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; background: rgba(255,255,255,.1); color: #fff; }
+.serTab { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.serTab th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: #8b8d94; padding: 6px 8px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.08); }
+.serTab td { padding: 10px 8px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.06); }
+.serTab td.vok { color: #22c55e; font-weight: 600; }
+.serTab td.vko { color: #ff5a5f; font-weight: 600; }
+.serTab .del { font-family: inherit; min-width: 40px; height: 36px; padding: 0 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; background: transparent; color: #ff5a5f; font-size: 16px; font-weight: 600; }
+.serTab .del.armed { background: #e30613; border-color: #e30613; color: #fff; }
+#serLock { margin-top: 14px; font-size: 14px; color: #a1a3aa; }
+.serBtns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+#serDel { color: #ff5a5f; border-color: rgba(255,90,95,.5); background: transparent; }
+#serDel.armed { background: #e30613; border-color: #e30613; color: #fff; }
+#serSend { background: #e30613; border-color: #e30613; }
