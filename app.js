@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "38";
+const BUILD = "39";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -978,12 +978,33 @@ function openSerie(cid) {
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
     <td>${dot(ttLevel(s.repTT?.[k]))}${sgn(s.repTT?.[k])}</td><td>${dot(thighLevel(s.repThigh?.[k]))}${sgn(s.repThigh?.[k])}</td>
     <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
+  document.getElementById("serInfo").innerHTML = techInfo(s);
+  document.getElementById("serInfoBtn").classList.toggle("hidden", !(s.repTT || s.repThigh));
   document.getElementById("serDel").classList.toggle("hidden", locked);
   document.getElementById("serSend").classList.toggle("hidden", locked || s.athleteId == null);
   document.getElementById("serLock").classList.toggle("hidden", !locked);
   serEl.classList.remove("hidden");
 }
-function closeSerie() { serEl.classList.add("hidden"); serCid = null; armDel(null); }
+// Info tecnica: perché giallo/rosso, valori vs soglie, cause e indicazioni (dal documento di ricerca)
+function techInfo(s) {
+  const med = a => { const v = a.filter(x => x != null).sort((x, y) => x - y); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
+  const cnt = (a, lv) => { const l = a.map(lv); return { y: l.filter(x => x === 1).length, r: l.filter(x => x === 2).length, n: l.filter(x => x != null).length }; };
+  const head = (name, a, lv) => { const c = cnt(a, lv), m = med(a), worst = c.r ? 2 : c.y ? 1 : m == null ? null : 0;
+    return `<h3>${dot(worst)}${name}</h3><p class="iv">Mediana ${sgn(m)} · su ${c.n} rep: verdi ${c.n - c.y - c.r}, gialle ${c.y}, rosse ${c.r}</p>`; };
+  const tt = s.repTT || [], th = s.repThigh || [];
+  const ttHi = tt.filter(v => v != null && v > 10).length, ttLo = tt.filter(v => v != null && v < -10).length;
+  const thLo = th.filter(v => v != null && v < 0).length;
+  let h = head("Tronco−tibia", tt, ttLevel)
+    + `<p>Differenza tra inclinazione del tronco (spalla-anca) e della tibia (ginocchio-caviglia) al bottom. Entro ±10° il carico è bilanciato tra anca e ginocchio (Barrack 2021; Straub &amp; Powers 2024).<br>Soglie: verde −10/+10°, giallo +10/+20° o −10/−15°, rosso oltre.</p>`;
+  if (ttHi) h += `<p><b>Positivo (${ttHi} rep): tronco più inclinato della tibia</b>, carico spostato su anca e schiena.<br>Cause probabili: dorsiflessione di caviglia limitata, femore lungo / tronco corto, posizione low-bar, quadricipite debole.<br>Lavoro: knee-to-wall, rialzo del tallone, goblet e front squat, tempo eccentrico, cue "petto avanti", rinforzo quadricipite.</p>`;
+  if (ttLo) h += `<p><b>Negativo (${ttLo} rep): tibia più inclinata del tronco</b>, carico spostato sul ginocchio.<br>Controllare se il tallone si alza o il peso va sull'avampiede (atteso nel front squat).<br>Lavoro: cue "spingi coi talloni", stance e apertura piedi moderate (~spalle, ~20°).</p>`;
+  h += head("Coscia", th, thighLevel)
+    + `<p>Angolo anca-ginocchio rispetto all'orizzontale al bottom: 0° = parallelo, positivo = anca sotto il ginocchio.<br>Soglie: verde ≥ 0°, giallo −10/0°, rosso &lt; −10°.</p>`;
+  if (thLo) h += `<p><b>Sopra il parallelo (${thLo} rep).</b><br>Cause probabili: dorsiflessione limitata, carico eccessivo, controllo motorio, fatica.<br>Lavoro: box squat ad altezza progressiva, goblet squat, rialzo del tallone, mobilità di caviglia; valutare il carico.</p>`;
+  return h + `<p class="note">Stime 2D da un solo lato: precisione ±5-10° in assoluto, ~±3° confrontando l'atleta con sé stesso. Soglie proposte, da validare sul gruppo.</p>`;
+}
+document.getElementById("serInfoBtn").addEventListener("click", () => document.getElementById("serInfo").classList.toggle("hidden"));
+function closeSerie() { document.getElementById("serInfo").classList.add("hidden"); serEl.classList.add("hidden"); serCid = null; armDel(null); }
 // Doppio tocco per eliminare (niente finestre del browser)
 let armedDel = null, armT = 0;
 function armDel(btn) {
