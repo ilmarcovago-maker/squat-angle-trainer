@@ -49,7 +49,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "26";
+const BUILD = "27";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -310,7 +310,7 @@ sessBtn.addEventListener("click", () => {
     startRecovery();
   }
   renderLiveBars();
-  sessBtn.textContent = active ? "Stop" : "Start";
+  sessBtn.textContent = active ? "Fine serie" : "Start serie";
   sessBtn.classList.toggle("on", active);
 });
 
@@ -434,7 +434,7 @@ function saveSeries() {
   showSummary(`Serie ${training ? training.series : ""} · ${athlete?.cognome || ""}`, [
     [meanVel == null ? "--" : meanVel.toFixed(2), "vel. media m/s"],
     [mp == null ? "--" : String(mp), "potenza media W"],
-    [String(reps), "ripetizioni"], [barKg ? String(barKg) : "–", "carico kg"]], { bars: [...repVels] });
+    [String(reps), "ripetizioni"], [barKg ? String(barKg) : "–", "carico kg"]], { bars: [...repVels], btn: "Prossima serie", nextAth: true });
   document.querySelector("#summary .quad > div b").style.color = vminTarget && meanVel != null ? velColor(meanVel) : "";
   // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
   const pr = loadProfile();
@@ -545,7 +545,7 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
 });
 // ---------- Allenamento: Start/Stop per atleta, contiene le serie ----------
 const TRAIN_KEY = "sat_training", TRAINS_KEY = "sat_trainings";
-const trainBtn = document.getElementById("trainBtn"), trainInfo = document.getElementById("trainInfo");
+const trainInfo = document.getElementById("trainInfo");
 let training = null; // { id, athleteId, athlete, start, series, reps }
 try { training = JSON.parse(localStorage.getItem(TRAIN_KEY)); } catch {}
 let trainTick = null;
@@ -559,32 +559,31 @@ function startTraining() {
   saveTraining();
   return true;
 }
+// Chiude l'allenamento dell'atleta (salvato in sat_trainings, visibile in Analisi) e libera l'atleta.
+// nextAthlete: apre subito il mosaico per scegliere il prossimo.
 function stopTraining(nextAthlete = true) {
   if (!training) return;
   if (active) sessBtn.click(); // chiude e salva la serie in corso
   stopRecovery();
   let all = [];
   try { all = JSON.parse(localStorage.getItem(TRAINS_KEY)) || []; } catch {}
-  // Resoconto: medie su tutte le ripetizioni delle serie di questo allenamento
   const ser = loadSeries().filter(x => x.trainingId === training.id);
   const vels = ser.flatMap(x => x.repVels || []), pows = ser.flatMap(x => x.repPows || []);
   const sum = { series: ser.length, reps: ser.reduce((n, x) => n + x.reps, 0), meanVel: mean(vels, 2), meanPow: mean(pows, 0) };
   all.push({ ...training, ...sum, end: new Date().toISOString() });
-  showSummary(`Fine allenamento · ${training.athlete}`, [
-    [sum.meanVel == null ? "--" : sum.meanVel.toFixed(2), "vel. media m/s"],
-    [sum.meanPow == null ? "--" : String(sum.meanPow), "potenza media W"],
-    [String(sum.series), "serie"], [String(sum.reps), "ripetizioni"]], { btn: "Prossimo atleta", next: nextAthlete });
   try { localStorage.setItem(TRAINS_KEY, JSON.stringify(all)); } catch (e) { console.error(e); }
   training = null;
   saveTraining();
+  if (!nextAthlete) return; // cambio atleta dal mosaico: l'atleta nuovo lo imposta selectAthlete
   athlete = null;
   localStorage.removeItem(ATHLETE_KEY);
   renderAthlete();
+  openMosaic("scegli");
 }
 const sumEl = document.getElementById("summary");
 const sumBars = document.getElementById("sumBars"), sumRec = document.getElementById("sumRec");
 // Quadrante sullo schermo: cells = 4 coppie [valore, etichetta]; bars = velocità per ripetizione (solo serie)
-function showSummary(title, cells, { bars = null, btn = "Chiudi", next = false } = {}) {
+function showSummary(title, cells, { bars = null, btn = "Chiudi", nextAth = false } = {}) {
   document.getElementById("sumName").textContent = title;
   document.querySelectorAll("#summary .quad > div").forEach((d, k) => {
     d.querySelector("b").textContent = cells[k][0]; d.querySelector("b").style.color = ""; d.querySelector("span").textContent = cells[k][1];
@@ -593,17 +592,15 @@ function showSummary(title, cells, { bars = null, btn = "Chiudi", next = false }
   sumBars.classList.toggle("hidden", !bars);
   sumEl.classList.remove("hidden");
   if (bars) drawBars(sumBars, bars);
-  sumEl.dataset.next = next ? "1" : "";
+  document.getElementById("sumNext").classList.toggle("hidden", !nextAth);
   sumRec.textContent = "";
 }
 function hideSummary() {
   sumEl.classList.add("hidden");
   if (recTimer) cdEl.classList.remove("hidden"); // il recupero torna al centro
 }
-document.getElementById("sumClose").addEventListener("click", () => {
-  hideSummary();
-  if (sumEl.dataset.next) { athOverlay.classList.remove("hidden"); loadRoster(false); }
-});
+document.getElementById("sumClose").addEventListener("click", hideSummary); // Prossima serie: il recupero continua
+document.getElementById("sumNext").addEventListener("click", () => { hideSummary(); stopTraining(true); });
 // Grafico a barre delle velocità medie per ripetizione: verde sopra la minima, rosso sotto
 function velColor(v) { return !vminTarget || v == null ? "#ffffff" : v >= vminTarget ? "#30d158" : "#ff453a"; }
 function drawBars(cv, vels) {
@@ -637,8 +634,6 @@ function renderLiveBars() {
 }
 
 function renderTraining() {
-  trainBtn.textContent = "Fine allenamento";
-  trainBtn.classList.toggle("hidden", !training); // l'allenamento parte da solo con la prima serie
   clearInterval(trainTick); trainTick = null;
   trainInfo.classList.toggle("hidden", !training);
   if (!training) return;
@@ -649,7 +644,6 @@ function renderTraining() {
   };
   upd(); trainTick = setInterval(upd, 1000);
 }
-trainBtn.addEventListener("click", () => { if (training) stopTraining(); });
 
 let athMode = "scegli"; // il mosaico serve a scegliere l'atleta o ad aprire la sua analisi
 function openMosaic(mode) {

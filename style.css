@@ -128,3 +128,5 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #updBox { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 #updNow { font-size: 15px; font-weight: 600; padding: 7px 14px; border: 0; border-radius: 999px; background: #e30613; color: #fff; }
 #updNow:disabled { background: #999; }
+.sumBtns { display: flex; gap: 12px; justify-content: center; }
+#sumNext { margin-top: 22px; font-size: 19px; font-weight: 600; padding: 14px 34px; border: 1px solid #fff; border-radius: 999px; background: transparent; color: #fff; }
