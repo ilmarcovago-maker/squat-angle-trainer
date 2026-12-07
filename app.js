@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "40";
+const BUILD = "41";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -109,7 +109,6 @@ let tibiaCm = Number(localStorage.getItem(TIBIA_KEY)) || 40;
 let repPows = [];      // potenza media concentrica di ogni ripetizione (W)
 let repTT = [];        // tronco − tibia al bottom (°): + = tronco più inclinato della tibia
 let repThigh = [];     // coscia vs orizzontale al bottom (°): ≥ 0 = anca all'altezza del ginocchio o sotto
-let bottomPose = null; // { tt, thigh } del frame con angolo minimo della rep in corso
 let bodyKg = Number(localStorage.getItem(BODY_KEY)) || 0;
 let barKg  = Number(localStorage.getItem(BAR_KEY)) || 0;
 let curMin = Infinity; // minimo della ripetizione in corso
@@ -197,23 +196,31 @@ function kneeAngle(lm, [h, k, a]) {
   return Math.acos(cos) * 180 / Math.PI;
 }
 
-// Postura al bottom (solo lato camera, pixel 2D). Verso dell'atleta da tallone→punta.
-// Tronco (spalla-anca) e tibia (ginocchio-caviglia) come inclinazione dalla verticale, + = in avanti.
-// Coscia: angolo anca-ginocchio rispetto all'orizzontale, + = anca sotto il ginocchio.
-const SHOULDER = { SX: 11, DX: 12 }, HEEL = { SX: 29, DX: 30 }, TOE = { SX: 31, DX: 32 };
-function bottomPosture(lm, [h, k, a], s) {
-  const sh = lm[SHOULDER[s]], he = lm[HEEL[s]], to = lm[TOE[s]];
-  const W = canvas.width, Hh = canvas.height, P = q => [q.x * W, q.y * Hh];
-  const [hx, hy] = P(lm[h]), [kx, ky] = P(lm[k]), [ax, ay] = P(lm[a]);
+// Postura al bottom (solo lato camera, pixel 2D). Per ogni frame della rep salvo i punti; a fine rep:
+// - frame "bottom" = angolo entro BOT_TOL dal minimo, scartati quelli con femore o tibia fuori ±SEG_REP dalla mediana della rep
+// - verso dell'atleta dal ginocchio rispetto alla caviglia (al bottom il ginocchio è sempre avanti): niente landmark del piede
+// - valori = mediana sui frame bottom; meno di BOT_MIN frame validi = n.d. (grigio)
+// Tronco (spalla-anca) e tibia (ginocchio-caviglia) dalla verticale, + = in avanti. Coscia vs orizzontale, + = anca sotto il ginocchio.
+const SHOULDER = { SX: 11, DX: 12 }, BOT_TOL = 5, SEG_REP = 0.10, BOT_MIN = 3;
+let poseBuf = [];
+function poseSample(lm, [h, k, a], s, ang) {
+  const W = canvas.width, Hh = canvas.height, sh = lm[SHOULDER[s]];
+  const f = { ang, sx: sh.x * W, sy: sh.y * Hh, sv: sh.visibility ?? 0, hx: lm[h].x * W, hy: lm[h].y * Hh,
+              kx: lm[k].x * W, ky: lm[k].y * Hh, ax: lm[a].x * W, ay: lm[a].y * Hh };
+  f.fem = Math.hypot(f.hx - f.kx, f.hy - f.ky); f.tib = Math.hypot(f.kx - f.ax, f.ky - f.ay);
+  return f;
+}
+function bottomFromBuf(buf, minAng) {
+  if (!buf.length) return { tt: null, thigh: null };
+  const mf = median(buf.map(f => f.fem)), mt = median(buf.map(f => f.tib));
+  const B = buf.filter(f => f.ang <= minAng + BOT_TOL && Math.abs(f.fem - mf) <= SEG_REP * mf && Math.abs(f.tib - mt) <= SEG_REP * mt);
+  if (B.length < BOT_MIN) return { tt: null, thigh: null };
   const deg = r => r * 180 / Math.PI;
-  const thigh = deg(Math.atan2(hy - ky, Math.abs(kx - hx)));
-  let tt = null;
-  if (Math.min(sh.visibility ?? 0, he.visibility ?? 0, to.visibility ?? 0) >= MIN_VIS && to.x !== he.x) {
-    const dir = Math.sign(to.x - he.x), [sx, sy] = P(sh);
-    const trunk = deg(Math.atan2(dir * (sx - hx), hy - sy));
-    const tib = deg(Math.atan2(dir * (kx - ax), ay - ky));
-    tt = trunk - tib;
-  }
+  const thigh = median(B.map(f => deg(Math.atan2(f.hy - f.ky, Math.abs(f.kx - f.hx)))));
+  const dir = Math.sign(median(B.map(f => f.kx - f.ax)));
+  const S = B.filter(f => f.sv >= MIN_VIS);
+  const tt = !dir || S.length < BOT_MIN ? null : median(S.map(f =>
+    deg(Math.atan2(dir * (f.sx - f.hx), f.hy - f.sy)) - deg(Math.atan2(dir * (f.kx - f.ax), f.ay - f.ky))));
   return { tt, thigh };
 }
 
@@ -326,7 +333,7 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; repTT = []; repThigh = []; bottomPose = null; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
+    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; repTT = []; repThigh = []; poseBuf = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
     hideSummary();
@@ -451,7 +458,8 @@ function checkThreshold(angle, lm, idx, hipYn) {
   const [h, k, a] = idx;
   const hipY = (hipYn ?? lm[h].y) * canvas.height;
   const t = frameT;
-  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; concPts = []; bottomPose = bottomPosture(lm, idx, side); }
+  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; concPts = []; }
+  poseBuf.push(poseSample(lm, idx, side, angle)); if (poseBuf.length > 1200) poseBuf.shift();
   concPts.push([t, hipY]);
   shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
   if (armed && angle <= threshold) { beep(); armed = false; }
@@ -468,10 +476,11 @@ function checkThreshold(angle, lm, idx, hipYn) {
     renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
-    repTT.push(bottomPose?.tt == null ? null : Math.round(bottomPose.tt));
-    repThigh.push(bottomPose?.thigh == null ? null : Math.round(bottomPose.thigh));
+    const bp = bottomFromBuf(poseBuf, curMin);
+    repTT.push(bp.tt == null ? null : Math.round(bp.tt));
+    repThigh.push(bp.thigh == null ? null : Math.round(bp.thigh));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
-    curMin = Infinity; bottom = null; shankPx = []; concPts = []; bottomPose = null;
+    curMin = Infinity; bottom = null; shankPx = []; concPts = []; poseBuf = [];
     repsEl.textContent = String(reps);
   }
 }
@@ -986,7 +995,7 @@ function openSerie(cid) {
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
     <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
-    <td>${(q => q == null ? "–" : dot(scoreLevel(q)) + q)(repScore(s.repTT?.[k], s.repThigh?.[k]))}</td>
+    <td>${(q => q == null ? (s.repTT ? `<i class="sem sn"></i>n.d.` : "–") : dot(scoreLevel(q)) + q)(repScore(s.repTT?.[k], s.repThigh?.[k]))}</td>
     <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
   document.getElementById("serInfo").innerHTML = techInfo(s);
   document.getElementById("serInfoBtn").classList.toggle("hidden", !(s.repTT || s.repThigh));

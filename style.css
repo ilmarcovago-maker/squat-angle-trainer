@@ -181,7 +181,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .serTab th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: #8b8d94; padding: 6px 8px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.08); }
 .serTab td { padding: 10px 8px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.06); }
 .serTab .sem { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
-.serTab .sem.s0 { background: #22c55e; } .serTab .sem.s1 { background: #f5b301; } .serTab .sem.s2 { background: #ff5a5f; }
+.serTab .sem.sn { background: #6b6d74; } .serTab .sem.s0 { background: #22c55e; } .serTab .sem.s1 { background: #f5b301; } .serTab .sem.s2 { background: #ff5a5f; }
 .serTab td.vok { color: #22c55e; font-weight: 600; }
 .serTab td.vko { color: #ff5a5f; font-weight: 600; }
 .serTab .del { font-family: inherit; min-width: 40px; height: 36px; padding: 0 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; background: transparent; color: #ff5a5f; font-size: 16px; font-weight: 600; }
