@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="29">
+  <meta name="app-build" content="30">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -58,6 +58,10 @@
         <div class="row">Area di analisi <button id="roiBtn" class="tog">Off</button></div>
       </div>
       <div class="row">Atleta <button id="athBtn"><img id="athImg" class="hidden" alt=""><span id="athName">Scegli</span></button></div>
+      <div id="athData" class="athData">
+        <label>Tibia <input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"> cm</label>
+        <label>Peso <input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0"> kg</label>
+      </div>
       <div id="athProf" class="prof hidden"></div>
       <div id="trainInfo" class="prof hidden"></div>
       <div class="row">Soglia
@@ -66,20 +70,10 @@
         <span class="stepper"><button id="recMinus">−</button><span id="recVal">90s</span><button id="recPlus">+</button></span></div>
       <div class="row">Vel. minima (m/s)
         <span class="stepper"><button id="vminMinus">−</button><span id="vminVal">off</span><button id="vminPlus">+</button></span></div>
-      <label class="row">Tibia (cm) <input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"></label>
-      <label class="row">Peso corporeo (kg) <input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0"></label>
       <label class="row">Bilanciere (kg) <input id="barIn" type="number" inputmode="decimal" min="0" max="400" step="0.5" value="0"></label>
       <button id="sessBtn">Start serie</button>
 
-      <div class="secHd"><h2>Serie</h2><button id="anaBtn">Analisi</button></div>
-      <div class="row filters">
-        <select id="fAthlete"><option value="">Tutti gli atleti</option></select>
-        <select id="fDate">
-          <option value="today">Oggi</option>
-          <option value="7d">Ultimi 7 giorni</option>
-          <option value="all">Tutto</option>
-        </select>
-      </div>
+      <div class="secHd"><h2>Serie di oggi</h2><button id="anaBtn">Analisi</button></div>
       <ul id="seriesList"></ul>
     </aside>
 
@@ -120,6 +114,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=29"></script>
+  <script type="module" src="app.js?v=30"></script>
 </body>
 </html>

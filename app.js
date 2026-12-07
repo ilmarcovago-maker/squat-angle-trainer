@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "29";
+const BUILD = "30";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -373,7 +373,14 @@ function bindKg(id, key, get, set, max) {
     else el.value = get();
   });
 }
-bindKg("bodyIn", BODY_KEY, () => bodyKg, v => bodyKg = v, 200);
+// Peso corporeo: per atleta (profilo), con l'ultimo valore come default
+const bodyIn = document.getElementById("bodyIn");
+bodyIn.value = bodyKg;
+bodyIn.addEventListener("change", () => {
+  const v = Number(bodyIn.value);
+  if (v >= 0 && v <= 200) { bodyKg = v; localStorage.setItem(BODY_KEY, String(v)); saveProfile({ bodyKg: v }); }
+  else bodyIn.value = bodyKg;
+});
 bindKg("barIn",  BAR_KEY,  () => barKg,  v => barKg = v, 400);
 function powerOf(v) {
   const m = bodyKg + barKg;
@@ -469,8 +476,6 @@ function saveSeries() {
 }
 // ---------- Pannello: atleta, filtri, lista ----------
 const ATHLETE_KEY = "sat_athlete";
-const fAthlete = document.getElementById("fAthlete");
-const fDate = document.getElementById("fDate");
 
 // ---------- Atleta: mosaico dalla rosa di MV Performance ----------
 const MV_API = "https://mv-performance-2.onrender.com";
@@ -510,8 +515,10 @@ function selectAthlete(g) {
   localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
   const pr = loadProfile();
   if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; localStorage.setItem(TIBIA_KEY, String(tibiaCm)); }
+  if (pr.bodyKg != null) { bodyKg = pr.bodyKg; bodyIn.value = bodyKg; localStorage.setItem(BODY_KEY, String(bodyKg)); }
   if (pr.vminTarget != null) setVmin(pr.vminTarget, false);
   renderAthlete();
+  renderSeries();
   athOverlay.classList.add("hidden");
 }
 function renderGrid(list) {
@@ -613,6 +620,7 @@ function stopTraining(nextAthlete = true) {
   athlete = null;
   localStorage.removeItem(ATHLETE_KEY);
   renderAthlete();
+  renderSeries();
   openMosaic("scegli");
 }
 const sumEl = document.getElementById("summary");
@@ -773,21 +781,11 @@ function openAnalysis(g) {
 }
 document.getElementById("athClose").addEventListener("click", () => athOverlay.classList.add("hidden"));
 document.getElementById("athReload").addEventListener("click", () => loadRoster(true));
-if (athlete) { const pr = loadProfile(); if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; } }
+if (athlete) { const pr = loadProfile(); if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; } if (pr.bodyKg != null) { bodyKg = pr.bodyKg; bodyIn.value = bodyKg; } }
 renderAthlete();
 renderTraining();
-fAthlete.addEventListener("change", renderSeries);
-fDate.addEventListener("change", renderSeries);
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-
-function refreshAthleteFilter(all) {
-  const cur = fAthlete.value;
-  const names = [...new Set(all.map(s => s.athlete).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
-  fAthlete.innerHTML = '<option value="">Tutti gli atleti</option>' +
-    names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
-  fAthlete.value = names.includes(cur) ? cur : "";
-}
 
 // Colore della vel. media della serie rispetto alla minima impostata in quel momento (o a quella attuale)
 function velCls(s) {
@@ -796,18 +794,17 @@ function velCls(s) {
 }
 function renderSeries() {
   const ul = document.getElementById("seriesList");
-  const all = loadSeries();
-  refreshAthleteFilter(all);
+  // Solo le serie di oggi dell'atleta scelto (lo storico è in Analisi)
+  if (!athlete) { ul.innerHTML = "<li>Scegli l'atleta</li>"; return; }
   const now = new Date();
   const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const from = fDate.value === "today" ? startToday
-             : fDate.value === "7d" ? startToday - 6 * 864e5 : -Infinity;
-  const list = all.filter(s => new Date(s.ts).getTime() >= from && (!fAthlete.value || s.athlete === fAthlete.value)).reverse();
-  ul.innerHTML = list.length ? "" : "<li>Nessuna serie</li>";
+  const mine = s => s.athleteId != null ? s.athleteId === athlete.id : s.athlete === athlete.cognome;
+  const list = loadSeries().filter(s => new Date(s.ts).getTime() >= startToday && mine(s)).reverse();
+  ul.innerHTML = list.length ? "" : "<li>Nessuna serie oggi</li>";
   for (const s of list) {
     const d = new Date(s.ts);
     const li = document.createElement("li");
-    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}${fDate.value === "today" ? "" : " · " + d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}</div>
+    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</div>
       <div class="st"><div><b>${s.reps}</b><span>rep</span></div>
         <div><b>${s.barKg ? s.barKg : "–"}</b><span>carico kg</span></div>
         <div><b class="${velCls(s)}">${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
