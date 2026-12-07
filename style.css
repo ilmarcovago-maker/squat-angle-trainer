@@ -191,3 +191,5 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #serDel { color: #ff5a5f; border-color: rgba(255,90,95,.5); background: transparent; }
 #serDel.armed { background: #e30613; border-color: #e30613; color: #fff; }
 #serSend { background: #e30613; border-color: #e30613; }
+#sumTech { margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(245,179,1,.14); border: 1px solid rgba(245,179,1,.5); color: #f5b301; font-size: 15px; font-weight: 600; text-align: left; line-height: 1.5; }
+#sumTech.red { background: rgba(255,90,95,.14); border-color: rgba(255,90,95,.55); color: #ff5a5f; }

@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "37";
+const BUILD = "38";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -508,6 +508,7 @@ function saveSeries() {
     [mp == null ? "--" : String(mp), "potenza media W"],
     [String(reps), "ripetizioni"], [barKg ? String(barKg) : "–", "carico kg"]], { bars: [...repVels], btn: "Prossima serie", nextAth: true });
   document.querySelector("#summary .quad > div b").style.color = vminTarget && meanVel != null ? velColor(meanVel) : "";
+  showTechAlert(repTT, repThigh);
   // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
   const pr = loadProfile();
   const vms = repVmax.filter(x => x != null);
@@ -699,6 +700,19 @@ function showSummary(title, cells, { bars = null, btn = "Chiudi", nextAth = fals
   if (bars) drawBars(sumBars, bars);
   document.getElementById("sumNext").classList.toggle("hidden", !nextAth);
   sumRec.textContent = "";
+  sumTech.classList.add("hidden");
+}
+// Alert tecnica a fine serie: parametro con ≥ 2 ripetizioni gialle o rosse (regola Back Squat Assessment)
+const sumTech = document.getElementById("sumTech");
+function showTechAlert(tt, th) {
+  const out = (arr, lv) => arr.map(lv).filter(l => l != null && l > 0);
+  const msgs = [];
+  const a = out(tt, ttLevel), b = out(th, thighLevel);
+  if (a.length >= 2) msgs.push(`Tronco−tibia fuori in ${a.length} rep su ${tt.length}`);
+  if (b.length >= 2) msgs.push(`Profondità coscia insufficiente in ${b.length} rep su ${th.length}`);
+  sumTech.innerHTML = msgs.map(m => `<div>⚠ ${m}</div>`).join("");
+  sumTech.classList.toggle("red", a.includes(2) || b.includes(2));
+  sumTech.classList.toggle("hidden", !msgs.length);
 }
 function hideSummary() {
   sumEl.classList.add("hidden");
