@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "31";
+const BUILD = "32";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -382,6 +382,13 @@ bodyIn.addEventListener("change", () => {
   else bodyIn.value = bodyKg;
 });
 bindKg("barIn",  BAR_KEY,  () => barKg,  v => barKg = v, 400);
+// Bilanciere: ± 2,5 kg (dischi più piccoli tipici)
+function stepBar(d) {
+  const v = Math.max(0, Math.min(400, Math.round((barKg + d) * 2) / 2));
+  barKg = v; document.getElementById("barIn").value = v; localStorage.setItem(BAR_KEY, String(v));
+}
+document.getElementById("barMinus").addEventListener("click", () => stepBar(-2.5));
+document.getElementById("barPlus").addEventListener("click", () => stepBar(2.5));
 function powerOf(v) {
   const m = bodyKg + barKg;
   return v == null || m <= 0 ? null : m * G * v;
@@ -516,6 +523,7 @@ function selectAthlete(g) {
   const pr = loadProfile();
   if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; localStorage.setItem(TIBIA_KEY, String(tibiaCm)); }
   if (pr.bodyKg != null) { bodyKg = pr.bodyKg; bodyIn.value = bodyKg; localStorage.setItem(BODY_KEY, String(bodyKg)); }
+  else { bodyKg = 0; bodyIn.value = ""; } // mai il peso dell'atleta precedente
   if (pr.vminTarget != null) setVmin(pr.vminTarget, false);
   renderAthlete();
   renderSeries();

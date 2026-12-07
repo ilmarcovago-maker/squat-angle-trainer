@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="31">
+  <meta name="app-build" content="32">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -45,8 +45,8 @@
     </section>
 
     <aside id="sidePanel">
-      <div class="secHd setHd"><h2>Allenamento</h2><button id="updBtn" aria-label="Impostazioni">⚙︎</button></div>
-      <div id="setBox" class="hidden">
+      <div class="panHd"><h1>Allenamento</h1><button id="updBtn" aria-label="Impostazioni">⚙︎</button></div>
+      <div id="setBox" class="card2 hidden">
         <h3>Impostazioni</h3>
         <div id="updBox" class="row"><span id="updTxt"></span><button id="updNow">Controlla</button></div>
         <div class="row">Beep <button id="beepBtn" class="tog">On</button></div>
@@ -57,20 +57,32 @@
         <div id="setupMsg" class="setup"></div>
         <div class="row">Area di analisi <button id="roiBtn" class="tog">Off</button></div>
       </div>
-      <div class="row">Atleta <button id="athBtn"><img id="athImg" class="hidden" alt=""><span id="athName">Scegli</span></button></div>
-      <div id="athData" class="athData">
-        <label>Tibia <input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"> cm</label>
-        <label>Peso <input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0"> kg</label>
+
+      <div class="card2 athCard">
+        <button id="athBtn"><img id="athImg" class="hidden" alt=""><span class="athTxt"><small>Atleta</small><span id="athName">Scegli</span></span><i class="chev">›</i></button>
+        <div id="athData" class="athData">
+          <label><small>Tibia</small><span><input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"><em>cm</em></span></label>
+          <label><small>Peso corporeo</small><span><input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0" placeholder="–"><em>kg</em></span></label>
+        </div>
+        <div id="athProf" class="prof hidden"></div>
+        <div id="trainInfo" class="prof hidden"></div>
       </div>
-      <div id="athProf" class="prof hidden"></div>
-      <div id="trainInfo" class="prof hidden"></div>
-      <div class="row">Soglia
-        <span class="stepper"><button id="thrMinus">−</button><span id="thrVal">90°</span><button id="thrPlus">+</button></span></div>
-      <div class="row">Recupero
-        <span class="stepper"><button id="recMinus">−</button><span id="recVal">90s</span><button id="recPlus">+</button></span></div>
-      <div class="row">Vel. minima (m/s)
-        <span class="stepper"><button id="vminMinus">−</button><span id="vminVal">off</span><button id="vminPlus">+</button></span></div>
-      <label class="row">Bilanciere (kg) <input id="barIn" type="number" inputmode="decimal" min="0" max="400" step="0.5" value="0"></label>
+
+      <div class="card2 barCard">
+        <small>Bilanciere</small>
+        <div class="barRow">
+          <button id="barMinus" aria-label="meno 2,5 kg">−</button>
+          <label class="barVal"><input id="barIn" type="number" inputmode="decimal" min="0" max="400" step="0.5" value="0"><em>kg</em></label>
+          <button id="barPlus" aria-label="più 2,5 kg">+</button>
+        </div>
+      </div>
+
+      <div class="params">
+        <div class="card2 par"><small>Soglia</small><b id="thrVal">90°</b><span class="stepper"><button id="thrMinus">−</button><button id="thrPlus">+</button></span></div>
+        <div class="card2 par"><small>Recupero</small><b id="recVal">90s</b><span class="stepper"><button id="recMinus">−</button><button id="recPlus">+</button></span></div>
+        <div class="card2 par"><small>Vel. minima m/s</small><b id="vminVal">off</b><span class="stepper"><button id="vminMinus">−</button><button id="vminPlus">+</button></span></div>
+      </div>
+
       <button id="sessBtn">Start serie</button>
 
       <div class="secHd"><h2>Serie di oggi</h2><button id="anaBtn">Analisi</button></div>
@@ -114,6 +126,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=31"></script>
+  <script type="module" src="app.js?v=32"></script>
 </body>
 </html>
