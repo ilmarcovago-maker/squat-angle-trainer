@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "35";
+const BUILD = "36";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -107,6 +107,9 @@ let repVmax = [];      // velocità massima concentrica di ogni ripetizione (m/s
 const VMAX_WIN = 0.1;  // finestra (s) della velocità massima
 let tibiaCm = Number(localStorage.getItem(TIBIA_KEY)) || 40;
 let repPows = [];      // potenza media concentrica di ogni ripetizione (W)
+let repTT = [];        // tronco − tibia al bottom (°): + = tronco più inclinato della tibia
+let repThigh = [];     // coscia vs orizzontale al bottom (°): ≥ 0 = anca all'altezza del ginocchio o sotto
+let bottomPose = null; // { tt, thigh } del frame con angolo minimo della rep in corso
 let bodyKg = Number(localStorage.getItem(BODY_KEY)) || 0;
 let barKg  = Number(localStorage.getItem(BAR_KEY)) || 0;
 let curMin = Infinity; // minimo della ripetizione in corso
@@ -192,6 +195,26 @@ function kneeAngle(lm, [h, k, a]) {
   if (n === 0) return null;
   const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / n));
   return Math.acos(cos) * 180 / Math.PI;
+}
+
+// Postura al bottom (solo lato camera, pixel 2D). Verso dell'atleta da tallone→punta.
+// Tronco (spalla-anca) e tibia (ginocchio-caviglia) come inclinazione dalla verticale, + = in avanti.
+// Coscia: angolo anca-ginocchio rispetto all'orizzontale, + = anca sotto il ginocchio.
+const SHOULDER = { SX: 11, DX: 12 }, HEEL = { SX: 29, DX: 30 }, TOE = { SX: 31, DX: 32 };
+function bottomPosture(lm, [h, k, a], s) {
+  const sh = lm[SHOULDER[s]], he = lm[HEEL[s]], to = lm[TOE[s]];
+  const W = canvas.width, Hh = canvas.height, P = q => [q.x * W, q.y * Hh];
+  const [hx, hy] = P(lm[h]), [kx, ky] = P(lm[k]), [ax, ay] = P(lm[a]);
+  const deg = r => r * 180 / Math.PI;
+  const thigh = deg(Math.atan2(hy - ky, Math.abs(kx - hx)));
+  let tt = null;
+  if (Math.min(sh.visibility ?? 0, he.visibility ?? 0, to.visibility ?? 0) >= MIN_VIS && to.x !== he.x) {
+    const dir = Math.sign(to.x - he.x), [sx, sy] = P(sh);
+    const trunk = deg(Math.atan2(dir * (sx - hx), hy - sy));
+    const tib = deg(Math.atan2(dir * (kx - ax), ay - ky));
+    tt = trunk - tib;
+  }
+  return { tt, thigh };
 }
 
 // Lato più vicino alla camera = visibilità media anca-ginocchio-caviglia più alta.
@@ -303,7 +326,7 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
+    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; repTT = []; repThigh = []; bottomPose = null; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
     hideSummary();
@@ -428,7 +451,7 @@ function checkThreshold(angle, lm, idx, hipYn) {
   const [h, k, a] = idx;
   const hipY = (hipYn ?? lm[h].y) * canvas.height;
   const t = frameT;
-  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; concPts = []; }
+  if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; concPts = []; bottomPose = bottomPosture(lm, idx, side); }
   concPts.push([t, hipY]);
   shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
   if (armed && angle <= threshold) { beep(); armed = false; }
@@ -445,8 +468,10 @@ function checkThreshold(angle, lm, idx, hipYn) {
     renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
+    repTT.push(bottomPose?.tt == null ? null : Math.round(bottomPose.tt));
+    repThigh.push(bottomPose?.thigh == null ? null : Math.round(bottomPose.thigh));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
-    curMin = Infinity; bottom = null; shankPx = []; concPts = [];
+    curMin = Infinity; bottom = null; shankPx = []; concPts = []; bottomPose = null;
     repsEl.textContent = String(reps);
   }
 }
@@ -473,7 +498,7 @@ function saveSeries() {
   all.push({ cid: newId(), ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
              repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null, trainingId: training?.id ?? null,
              repVmax: [...repVmax], vmin: vminTarget || null, maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
-             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
+             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0), repTT: [...repTT], repThigh: [...repThigh] });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   if (training) { training.series++; training.reps += reps; saveTraining(); }
@@ -932,6 +957,7 @@ function openSerie(cid) {
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
     <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
+    <td>${s.repTT?.[k] == null ? "–" : (s.repTT[k] > 0 ? "+" : "") + s.repTT[k] + "°"}</td><td>${s.repThigh?.[k] == null ? "–" : (s.repThigh[k] > 0 ? "+" : "") + s.repThigh[k] + "°"}</td>
     <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
   document.getElementById("serDel").classList.toggle("hidden", locked);
   document.getElementById("serSend").classList.toggle("hidden", locked || s.athleteId == null);
@@ -964,7 +990,7 @@ document.getElementById("serReps").addEventListener("click", e => {
   if (armedDel !== b) { armDel(b); return; }
   const all = loadSeries(), s = all.find(x => x.cid === serCid); if (!s || s.sent) return;
   const k = Number(b.dataset.k);
-  for (const key of ["repMins", "repVels", "repVmax", "repPows"]) if (Array.isArray(s[key])) s[key].splice(k, 1);
+  for (const key of ["repMins", "repVels", "repVmax", "repPows", "repTT", "repThigh"]) if (Array.isArray(s[key])) s[key].splice(k, 1);
   recompute(s);
   if (s.reps === 0) { all.splice(all.indexOf(s), 1); fixTraining(s, -1, -1); saveAll(all); closeSerie(); renderSeries(); return; }
   fixTraining(s, 0, -1);
