@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "36";
+const BUILD = "37";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -853,6 +853,11 @@ renderTraining();
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 // Colore della vel. media della serie rispetto alla minima impostata in quel momento (o a quella attuale)
+// Semafori tecnica per ripetizione (soglie proposte, da validare): 0 verde, 1 giallo, 2 rosso, null = n.d.
+function ttLevel(v) { return v == null ? null : v > 20 || v < -15 ? 2 : v > 10 || v < -10 ? 1 : 0; }
+function thighLevel(v) { return v == null ? null : v < -10 ? 2 : v < 0 ? 1 : 0; }
+function dot(l) { return l == null ? "" : `<i class="sem s${l}"></i>`; }
+function sgn(v) { return v == null ? "–" : (v > 0 ? "+" : "") + v + "°"; }
 function velCls(s) {
   const vm = s.vmin ?? vminTarget;
   return !vm || s.meanVel == null ? "" : s.meanVel >= vm ? "vok" : "vko";
@@ -957,7 +962,7 @@ function openSerie(cid) {
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
     <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
-    <td>${s.repTT?.[k] == null ? "–" : (s.repTT[k] > 0 ? "+" : "") + s.repTT[k] + "°"}</td><td>${s.repThigh?.[k] == null ? "–" : (s.repThigh[k] > 0 ? "+" : "") + s.repThigh[k] + "°"}</td>
+    <td>${dot(ttLevel(s.repTT?.[k]))}${sgn(s.repTT?.[k])}</td><td>${dot(thighLevel(s.repThigh?.[k]))}${sgn(s.repThigh?.[k])}</td>
     <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
   document.getElementById("serDel").classList.toggle("hidden", locked);
   document.getElementById("serSend").classList.toggle("hidden", locked || s.athleteId == null);
