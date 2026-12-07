@@ -2,7 +2,7 @@
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio incrementare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js).
-const VERSION = "v25";
+const VERSION = "v26";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -28,8 +28,11 @@ self.addEventListener("install", (e) => {
     const res = await fetch(new Request(u, { cache: "reload" }));
     if (!res.ok) throw new Error(u + " " + res.status);
     return c.put(u, res);
-  }))).then(() => self.skipWaiting()));
+  }))));
 });
+
+// La nuova versione resta in attesa finché l'utente non preme "Aggiorna ora" (o l'app viene riaperta)
+self.addEventListener("message", (e) => { if (e.data === "skipWaiting") self.skipWaiting(); });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(

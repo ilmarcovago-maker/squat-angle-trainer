@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="25">
+  <meta name="app-build" content="26">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -45,7 +45,8 @@
     </section>
 
     <aside id="sidePanel">
-      <h2>Impostazioni</h2>
+      <div class="secHd setHd"><h2>Impostazioni</h2><button id="updBtn" aria-label="Aggiornamenti">⚙︎</button></div>
+      <div id="updBox" class="setup hidden"><span id="updTxt"></span><button id="updNow">Controlla</button></div>
       <div class="row">Posizione iPad <button id="setupBtn">Controlla</button></div>
       <div id="setupMsg" class="setup"></div>
       <div class="row">Area di analisi <button id="roiBtn">Off</button></div>
@@ -113,6 +114,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=26"></script>
 </body>
 </html>

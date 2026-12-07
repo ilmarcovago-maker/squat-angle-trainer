@@ -6,26 +6,50 @@ import { FilesetResolver, PoseLandmarker }
 const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
 const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
 
+// ---------- Aggiornamenti ----------
+// La versione nuova del service worker resta in attesa: pallino rosso sull'ingranaggio e si applica
+// solo con "Aggiorna ora". All'apertura dell'app la pagina è già nuova (navigazione dalla rete),
+// quindi un SW in attesa trovato all'avvio si attiva subito, senza ricaricare.
+const updBtn = document.getElementById("updBtn"), updBox = document.getElementById("updBox");
+const updTxt = document.getElementById("updTxt"), updNow = document.getElementById("updNow");
+let updReg = null, updAsked = false;
+function updUi() {
+  const ready = !!updReg?.waiting;
+  updBtn.classList.toggle("dot", ready);
+  updTxt.textContent = ready ? "Nuova versione disponibile" : `Versione ${BUILD} · aggiornata`;
+  updNow.textContent = ready ? "Aggiorna ora" : "Controlla";
+}
+updBtn.addEventListener("click", () => { updBox.classList.toggle("hidden"); updUi(); });
+updNow.addEventListener("click", () => {
+  if (!updReg?.waiting) { updTxt.textContent = "Controllo…"; updReg?.update().catch(() => {}).finally(() => setTimeout(updUi, 1500)); return; }
+  let busy = false;
+  try { busy = active; } catch {}
+  if (busy) { updTxt.textContent = "Termina la serie, poi aggiorna"; return; }
+  updAsked = true;
+  updNow.disabled = true; updTxt.textContent = "Aggiorno…";
+  updReg.waiting.postMessage("skipWaiting");
+});
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").then(r => {
-    r.update();
+    updReg = r;
+    if (r.waiting) r.waiting.postMessage("skipWaiting"); // avvio: pagina già nuova, attiva in silenzio
+    r.addEventListener("updatefound", () => {
+      const sw = r.installing;
+      sw?.addEventListener("statechange", () => { if (sw.state === "installed") updUi(); });
+    });
+    r.update().catch(() => {});
     // l'app installata spesso riprende dal background senza ricaricarsi: controllo anche al ritorno
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") r.update().catch(() => {}); });
+    updUi();
   }).catch(e => console.warn("SW non registrato", e));
-  // Versione nuova installata: ricarica una volta sola, così si vede subito senza chiudere l'app
-  let reloaded = false;
-  const hadSW = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    let busy = false;
-    try { busy = active || !!training; } catch {}
-    if (hadSW && !reloaded && !busy) { reloaded = true; location.reload(); }
-  });
+  // Ricarica solo se l'aggiornamento l'ha chiesto l'utente
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (updAsked) location.reload(); updUi(); });
 }
 
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "25";
+const BUILD = "26";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
