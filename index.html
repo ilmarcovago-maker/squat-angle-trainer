@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="42">
+  <meta name="app-build" content="43">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=42">
+  <link rel="stylesheet" href="style.css?v=43">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -38,7 +38,6 @@
             <div><b id="sumRep">0</b><span>ripetizioni</span></div>
           </div>
           <canvas id="sumBars" class="hidden"></canvas>
-          <div id="sumTech" class="hidden"></div>
           <div id="sumRec"></div>
           <div class="sumBtns"><button id="sumClose">Chiudi</button><button id="sumNext" class="hidden">Prossimo atleta</button></div>
         </div>
@@ -109,11 +108,10 @@
     <div id="serOverlay" class="hidden">
       <div class="serBox">
         <div class="serHd"><div><h2 id="serTitle"></h2><p id="serSub"></p></div><button id="serClose">Chiudi</button></div>
-        <table class="serTab"><thead><tr><th>Rep</th><th>Angolo min</th><th>Vel. media</th><th>Vel. max</th><th>Potenza W</th><th>Qualità</th><th></th></tr></thead>
+        <table class="serTab"><thead><tr><th>Rep</th><th>Angolo min</th><th>Vel. media</th><th>Vel. max</th><th>Potenza W</th><th></th></tr></thead>
           <tbody id="serReps"></tbody></table>
-        <div id="serInfo" class="hidden"></div>
         <p id="serLock" class="hidden">Serie già inviata a MV: non si modifica più.</p>
-        <div class="serBtns"><button id="serInfoBtn">Info tecnica</button><button id="serDel">Elimina serie</button><button id="serSend">Invia a MV</button></div>
+        <div class="serBtns"><button id="serDel">Elimina serie</button><button id="serSend">Invia a MV</button></div>
       </div>
     </div>
 
@@ -139,6 +137,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=42"></script>
+  <script type="module" src="app.js?v=43"></script>
 </body>
 </html>

@@ -50,7 +50,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "42";
+const BUILD = "43";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -107,8 +107,6 @@ let repVmax = [];      // velocità massima concentrica di ogni ripetizione (m/s
 const VMAX_WIN = 0.1;  // finestra (s) della velocità massima
 let tibiaCm = Number(localStorage.getItem(TIBIA_KEY)) || 40;
 let repPows = [];      // potenza media concentrica di ogni ripetizione (W)
-let repTT = [];        // tronco − tibia al bottom (°): + = tronco più inclinato della tibia
-let repThigh = [];     // coscia vs orizzontale al bottom (°): ≥ 0 = anca all'altezza del ginocchio o sotto
 let bodyKg = Number(localStorage.getItem(BODY_KEY)) || 0;
 let barKg  = Number(localStorage.getItem(BAR_KEY)) || 0;
 let curMin = Infinity; // minimo della ripetizione in corso
@@ -122,10 +120,6 @@ const SEG_TOL = 0.15;    // scarto frame se femore/tibia cambiano > 15% dalla me
 const SEG_N = 15;        // frame buoni usati per la mediana
 let segBuf = [];         // [[femorePx, tibiaPx], ...] del lato corrente
 let segBad = 0;
-// Rapporto femore/tibia fisso per la serie: misurato in piedi (ginocchio ≥ RATIO_STAND) nei primi RATIO_N frame dopo Start serie.
-// Poi un frame con rapporto fuori ±RATIO_TOL (anca o caviglia perse) è scartato, senza mai riazzerare il riferimento.
-const RATIO_STAND = 160, RATIO_N = 20, RATIO_TOL = 0.12;
-let refRatio = null, ratioBuf = [];
 let lastLeg = null;      // ultimo arto disegnato (per i frame scartati)          // frame scartati di fila
 let fpsCount = 0, fpsT0 = performance.now();
 
@@ -198,34 +192,6 @@ function kneeAngle(lm, [h, k, a]) {
   if (n === 0) return null;
   const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / n));
   return Math.acos(cos) * 180 / Math.PI;
-}
-
-// Postura al bottom (solo lato camera, pixel 2D). Per ogni frame della rep salvo i punti; a fine rep:
-// - frame "bottom" = angolo entro BOT_TOL dal minimo, scartati quelli con femore o tibia fuori ±SEG_REP dalla mediana della rep
-// - verso dell'atleta dal ginocchio rispetto alla caviglia (al bottom il ginocchio è sempre avanti): niente landmark del piede
-// - valori = mediana sui frame bottom; meno di BOT_MIN frame validi = n.d. (grigio)
-// Tronco (spalla-anca) e tibia (ginocchio-caviglia) dalla verticale, + = in avanti. Coscia vs orizzontale, + = anca sotto il ginocchio.
-const SHOULDER = { SX: 11, DX: 12 }, BOT_TOL = 5, SEG_REP = 0.10, BOT_MIN = 3;
-let poseBuf = [];
-function poseSample(lm, [h, k, a], s, ang) {
-  const W = canvas.width, Hh = canvas.height, sh = lm[SHOULDER[s]];
-  const f = { ang, sx: sh.x * W, sy: sh.y * Hh, sv: sh.visibility ?? 0, hx: lm[h].x * W, hy: lm[h].y * Hh,
-              kx: lm[k].x * W, ky: lm[k].y * Hh, ax: lm[a].x * W, ay: lm[a].y * Hh };
-  f.fem = Math.hypot(f.hx - f.kx, f.hy - f.ky); f.tib = Math.hypot(f.kx - f.ax, f.ky - f.ay);
-  return f;
-}
-function bottomFromBuf(buf, minAng) {
-  if (!buf.length) return { tt: null, thigh: null };
-  const mf = median(buf.map(f => f.fem)), mt = median(buf.map(f => f.tib));
-  const B = buf.filter(f => f.ang <= minAng + BOT_TOL && Math.abs(f.fem - mf) <= SEG_REP * mf && Math.abs(f.tib - mt) <= SEG_REP * mt);
-  if (B.length < BOT_MIN) return { tt: null, thigh: null };
-  const deg = r => r * 180 / Math.PI;
-  const thigh = median(B.map(f => deg(Math.atan2(f.hy - f.ky, Math.abs(f.kx - f.hx)))));
-  const dir = Math.sign(median(B.map(f => f.kx - f.ax)));
-  const S = B.filter(f => f.sv >= MIN_VIS);
-  const tt = !dir || S.length < BOT_MIN ? null : median(S.map(f =>
-    deg(Math.atan2(dir * (f.sx - f.hx), f.hy - f.sy)) - deg(Math.atan2(dir * (f.kx - f.ax), f.ay - f.ky))));
-  return { tt, thigh };
 }
 
 // Lato più vicino alla camera = visibilità media anca-ginocchio-caviglia più alta.
@@ -337,7 +303,7 @@ sessBtn.addEventListener("click", () => {
   armed = true;
   if (active) {
     stopRecovery();
-    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; repTT = []; repThigh = []; poseBuf = []; refRatio = null; ratioBuf = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
+    reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
     velEl.textContent = "--";
     repsEl.textContent = "0";
     hideSummary();
@@ -463,7 +429,6 @@ function checkThreshold(angle, lm, idx, hipYn) {
   const hipY = (hipYn ?? lm[h].y) * canvas.height;
   const t = frameT;
   if (angle < curMin) { curMin = angle; bottom = { t, hipY }; shankPx = []; concPts = []; }
-  poseBuf.push(poseSample(lm, idx, side, angle)); if (poseBuf.length > 1200) poseBuf.shift();
   concPts.push([t, hipY]);
   shankPx.push(Math.hypot((lm[k].x - lm[a].x) * canvas.width, (lm[k].y - lm[a].y) * canvas.height));
   if (armed && angle <= threshold) { beep(); armed = false; }
@@ -480,11 +445,8 @@ function checkThreshold(angle, lm, idx, hipYn) {
     renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
-    const bp = bottomFromBuf(poseBuf, curMin);
-    repTT.push(bp.tt == null ? null : Math.round(bp.tt));
-    repThigh.push(bp.thigh == null ? null : Math.round(bp.thigh));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
-    curMin = Infinity; bottom = null; shankPx = []; concPts = []; poseBuf = [];
+    curMin = Infinity; bottom = null; shankPx = []; concPts = [];
     repsEl.textContent = String(reps);
   }
 }
@@ -511,7 +473,7 @@ function saveSeries() {
   all.push({ cid: newId(), ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
              repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null, trainingId: training?.id ?? null,
              repVmax: [...repVmax], vmin: vminTarget || null, maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
-             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0), repTT: [...repTT], repThigh: [...repThigh] });
+             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   if (training) { training.series++; training.reps += reps; saveTraining(); }
@@ -521,7 +483,6 @@ function saveSeries() {
     [mp == null ? "--" : String(mp), "potenza media W"],
     [String(reps), "ripetizioni"], [barKg ? String(barKg) : "–", "carico kg"]], { bars: [...repVels], btn: "Prossima serie", nextAth: true });
   document.querySelector("#summary .quad > div b").style.color = vminTarget && meanVel != null ? velColor(meanVel) : "";
-  showTechAlert(repTT, repThigh);
   // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
   const pr = loadProfile();
   const vms = repVmax.filter(x => x != null);
@@ -713,19 +674,6 @@ function showSummary(title, cells, { bars = null, btn = "Chiudi", nextAth = fals
   if (bars) drawBars(sumBars, bars);
   document.getElementById("sumNext").classList.toggle("hidden", !nextAth);
   sumRec.textContent = "";
-  sumTech.classList.add("hidden");
-}
-// Alert tecnica a fine serie: parametro con ≥ 2 ripetizioni gialle o rosse (regola Back Squat Assessment)
-const sumTech = document.getElementById("sumTech");
-function showTechAlert(tt, th) {
-  const out = (arr, lv) => arr.map(lv).filter(l => l != null && l > 0);
-  const msgs = [];
-  const a = out(tt, ttLevel), b = out(th, thighLevel);
-  if (a.length >= 2) msgs.push(`Tronco−tibia fuori in ${a.length} rep su ${tt.length}`);
-  if (b.length >= 2) msgs.push(`Profondità coscia insufficiente in ${b.length} rep su ${th.length}`);
-  sumTech.innerHTML = msgs.map(m => `<div>⚠ ${m}</div>`).join("");
-  sumTech.classList.toggle("red", a.includes(2) || b.includes(2));
-  sumTech.classList.toggle("hidden", !msgs.length);
 }
 function hideSummary() {
   sumEl.classList.add("hidden");
@@ -880,21 +828,6 @@ renderTraining();
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 // Colore della vel. media della serie rispetto alla minima impostata in quel momento (o a quella attuale)
-// Semafori tecnica per ripetizione (soglie proposte, da validare): 0 verde, 1 giallo, 2 rosso, null = n.d.
-function ttLevel(v) { return v == null ? null : v > 20 || v < -15 ? 2 : v > 10 || v < -10 ? 1 : 0; }
-function thighLevel(v) { return v == null ? null : v < -10 ? 2 : v < 0 ? 1 : 0; }
-// Indice qualità 0-100 per ripetizione = sottopunteggio peggiore (tronco−tibia, coscia), coerente coi semafori.
-// Dentro il verde = 100; giallo da 99 a 50 (lineare fino al limite col rosso); rosso da 49 a 0 (0 = 10° oltre quel limite).
-function subScore(d, w) { return d <= 0 ? 100 : d <= w ? 100 - 50 * d / w : Math.max(0, 50 - 5 * (d - w)); }
-function repScore(tt, th) {
-  const p = [];
-  if (tt != null) p.push(tt > 10 ? subScore(tt - 10, 10) : tt < -10 ? subScore(-10 - tt, 5) : 100);
-  if (th != null) p.push(subScore(-th, 10));
-  return p.length ? Math.floor(Math.min(...p)) : null;
-}
-function scoreLevel(q) { return q == null ? null : q >= 100 ? 0 : q >= 50 ? 1 : 2; }
-function dot(l) { return l == null ? "" : `<i class="sem s${l}"></i>`; }
-function sgn(v) { return v == null ? "–" : (v > 0 ? "+" : "") + v + "°"; }
 function velCls(s) {
   const vm = s.vmin ?? vminTarget;
   return !vm || s.meanVel == null ? "" : s.meanVel >= vm ? "vok" : "vko";
@@ -999,37 +932,13 @@ function openSerie(cid) {
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
     <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
-    <td>${(q => q == null ? (s.repTT ? `<i class="sem sn"></i>n.d.` : "–") : dot(scoreLevel(q)) + q)(repScore(s.repTT?.[k], s.repThigh?.[k]))}</td>
     <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
-  document.getElementById("serInfo").innerHTML = techInfo(s);
-  document.getElementById("serInfoBtn").classList.toggle("hidden", !(s.repTT || s.repThigh));
   document.getElementById("serDel").classList.toggle("hidden", locked);
   document.getElementById("serSend").classList.toggle("hidden", locked || s.athleteId == null);
   document.getElementById("serLock").classList.toggle("hidden", !locked);
   serEl.classList.remove("hidden");
 }
-// Info tecnica: perché giallo/rosso, valori vs soglie, cause e indicazioni (dal documento di ricerca)
-function techInfo(s) {
-  const med = a => { const v = a.filter(x => x != null).sort((x, y) => x - y); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
-  const cnt = (a, lv) => { const l = a.map(lv); return { y: l.filter(x => x === 1).length, r: l.filter(x => x === 2).length, n: l.filter(x => x != null).length }; };
-  const head = (name, a, lv) => { const c = cnt(a, lv), m = med(a), worst = c.r ? 2 : c.y ? 1 : m == null ? null : 0;
-    return `<h3>${dot(worst)}${name}</h3><p class="iv">Per rep: ${a.map(sgn).join("  ")}<br>Mediana ${sgn(m)} · su ${c.n} rep: verdi ${c.n - c.y - c.r}, gialle ${c.y}, rosse ${c.r}</p>`; };
-  const tt = s.repTT || [], th = s.repThigh || [];
-  const ttHi = tt.filter(v => v != null && v > 10).length, ttLo = tt.filter(v => v != null && v < -10).length;
-  const thLo = th.filter(v => v != null && v < 0).length;
-  const qs = (s.repMins || []).map((_, k) => repScore(tt[k], th[k])), qm = med(qs);
-  let h = `<h3>${dot(scoreLevel(qm))}Qualità ${qm ?? "–"}/100 (mediana)</h3><p>Per ogni ripetizione vale il parametro peggiore tra i due qui sotto: 100 = entrambi nel verde, 99-50 = giallo, sotto 50 = rosso (0 = 10° oltre il limite del rosso).</p>`
-    + head("Tronco−tibia", tt, ttLevel)
-    + `<p>Differenza tra inclinazione del tronco (spalla-anca) e della tibia (ginocchio-caviglia) al bottom. Entro ±10° il carico è bilanciato tra anca e ginocchio (Barrack 2021; Straub &amp; Powers 2024).<br>Soglie: verde −10/+10°, giallo +10/+20° o −10/−15°, rosso oltre.</p>`;
-  if (ttHi) h += `<p><b>Positivo (${ttHi} rep): tronco più inclinato della tibia</b>, carico spostato su anca e schiena.<br>Cause probabili: dorsiflessione di caviglia limitata, femore lungo / tronco corto, posizione low-bar, quadricipite debole.<br>Lavoro: knee-to-wall, rialzo del tallone, goblet e front squat, tempo eccentrico, cue "petto avanti", rinforzo quadricipite.</p>`;
-  if (ttLo) h += `<p><b>Negativo (${ttLo} rep): tibia più inclinata del tronco</b>, carico spostato sul ginocchio.<br>Controllare se il tallone si alza o il peso va sull'avampiede (atteso nel front squat).<br>Lavoro: cue "spingi coi talloni", stance e apertura piedi moderate (~spalle, ~20°).</p>`;
-  h += head("Coscia", th, thighLevel)
-    + `<p>Angolo anca-ginocchio rispetto all'orizzontale al bottom: 0° = parallelo, positivo = anca sotto il ginocchio.<br>Soglie: verde ≥ 0°, giallo −10/0°, rosso &lt; −10°.</p>`;
-  if (thLo) h += `<p><b>Sopra il parallelo (${thLo} rep).</b><br>Cause probabili: dorsiflessione limitata, carico eccessivo, controllo motorio, fatica.<br>Lavoro: box squat ad altezza progressiva, goblet squat, rialzo del tallone, mobilità di caviglia; valutare il carico.</p>`;
-  return h + `<p class="note">Stime 2D da un solo lato: precisione ±5-10° in assoluto, ~±3° confrontando l'atleta con sé stesso. Soglie proposte, da validare sul gruppo.</p>`;
-}
-document.getElementById("serInfoBtn").addEventListener("click", () => document.getElementById("serInfo").classList.toggle("hidden"));
-function closeSerie() { document.getElementById("serInfo").classList.add("hidden"); serEl.classList.add("hidden"); serCid = null; armDel(null); }
+function closeSerie() { serEl.classList.add("hidden"); serCid = null; armDel(null); }
 // Doppio tocco per eliminare (niente finestre del browser)
 let armedDel = null, armT = 0;
 function armDel(btn) {
@@ -1055,7 +964,7 @@ document.getElementById("serReps").addEventListener("click", e => {
   if (armedDel !== b) { armDel(b); return; }
   const all = loadSeries(), s = all.find(x => x.cid === serCid); if (!s || s.sent) return;
   const k = Number(b.dataset.k);
-  for (const key of ["repMins", "repVels", "repVmax", "repPows", "repTT", "repThigh"]) if (Array.isArray(s[key])) s[key].splice(k, 1);
+  for (const key of ["repMins", "repVels", "repVmax", "repPows"]) if (Array.isArray(s[key])) s[key].splice(k, 1);
   recompute(s);
   if (s.reps === 0) { all.splice(all.indexOf(s), 1); fixTraining(s, -1, -1); saveAll(all); closeSerie(); renderSeries(); return; }
   fixTraining(s, 0, -1);
@@ -1283,7 +1192,6 @@ function segOutlier(lm, [h, k, a]) {
   const W = canvas.width, Hh = canvas.height;
   const fem = Math.hypot((lm[h].x - lm[k].x) * W, (lm[h].y - lm[k].y) * Hh);
   const tib = Math.hypot((lm[k].x - lm[a].x) * W, (lm[k].y - lm[a].y) * Hh);
-  if (refRatio != null) return tib === 0 || Math.abs(fem / tib / refRatio - 1) > RATIO_TOL;
   if (segBuf.length >= 5) {
     const mf = median(segBuf.map(x => x[0])), mt = median(segBuf.map(x => x[1]));
     if (Math.abs(fem - mf) > SEG_TOL * mf || Math.abs(tib - mt) > SEG_TOL * mt) {
@@ -1322,13 +1230,7 @@ function processFrame(now, meta) {
       if (s !== filterSide) segBuf = [];
       let raw = kneeAngle(lm, idx);
       const bad = raw != null && s === filterSide && segOutlier(lm, idx);
-      if (raw != null && s !== filterSide) { segOutlier(lm, idx); refRatio = null; ratioBuf = []; }
-      if (active && refRatio == null && raw != null && !bad && raw >= RATIO_STAND) {
-        const W = canvas.width, Hh = canvas.height, [h, k, a] = idx;
-        const tb = Math.hypot((lm[k].x - lm[a].x) * W, (lm[k].y - lm[a].y) * Hh);
-        if (tb > 0) ratioBuf.push(Math.hypot((lm[h].x - lm[k].x) * W, (lm[h].y - lm[k].y) * Hh) / tb);
-        if (ratioBuf.length >= RATIO_N) refRatio = median(ratioBuf);
-      }
+      if (raw != null && s !== filterSide) segOutlier(lm, idx);
       if (s !== filterSide || raw == null) { angleFilter.reset(); hipFilter.reset(); filterSide = s; }
       if (bad) { // frame scartato: resta l'ultimo valore buono
         if (lastLeg) drawLeg(...lastLeg);

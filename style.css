@@ -180,8 +180,6 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .serTab { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .serTab th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: #8b8d94; padding: 6px 8px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.08); }
 .serTab td { padding: 10px 8px; text-align: center; border-bottom: 1px solid rgba(255,255,255,.06); }
-.serTab .sem { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
-.serTab .sem.sn { background: #6b6d74; } .serTab .sem.s0 { background: #22c55e; } .serTab .sem.s1 { background: #f5b301; } .serTab .sem.s2 { background: #ff5a5f; }
 .serTab td.vok { color: #22c55e; font-weight: 600; }
 .serTab td.vko { color: #ff5a5f; font-weight: 600; }
 .serTab .del { font-family: inherit; min-width: 40px; height: 36px; padding: 0 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; background: transparent; color: #ff5a5f; font-size: 16px; font-weight: 600; }
@@ -191,11 +189,3 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #serDel { color: #ff5a5f; border-color: rgba(255,90,95,.5); background: transparent; }
 #serDel.armed { background: #e30613; border-color: #e30613; color: #fff; }
 #serSend { background: #e30613; border-color: #e30613; }
-#sumTech { margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(245,179,1,.14); border: 1px solid rgba(245,179,1,.5); color: #f5b301; font-size: 15px; font-weight: 600; text-align: left; line-height: 1.5; }
-#sumTech.red { background: rgba(255,90,95,.14); border-color: rgba(255,90,95,.55); color: #ff5a5f; }
-#serInfoBtn { margin-right: auto; }
-#serInfo { margin-top: 16px; padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.05); font-size: 14px; line-height: 1.5; color: #d4d5da; }
-#serInfo h3 { font-size: 16px; color: #fff; margin: 12px 0 2px; } #serInfo h3:first-child { margin-top: 0; }
-#serInfo p { margin: 6px 0; } #serInfo .iv { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; } #serInfo .note { color: #8b8d94; font-size: 12px; margin-top: 12px; }
-#serInfo .sem { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
-#serInfo .sem.s0 { background: #22c55e; } #serInfo .sem.s1 { background: #f5b301; } #serInfo .sem.s2 { background: #ff5a5f; }
