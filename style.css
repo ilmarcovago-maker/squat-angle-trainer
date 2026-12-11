@@ -296,3 +296,4 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #tlLevel { display: flex; gap: 12px; padding: 6px 14px; border-radius: 999px; font-size: 16px; font-weight: 700; background: rgba(40,40,44,.85); font-variant-numeric: tabular-nums; }
 #tlLevel.ok { background: #1fa85a; } #tlLevel.ko { background: #c0261d; }
 #taChart { flex: none; width: 100%; height: 170px; background: #141518; border-radius: 12px; touch-action: manipulation; }
+.taWarn { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: rgba(255, 159, 10, .18); color: #ffb340; font-size: 13px; }

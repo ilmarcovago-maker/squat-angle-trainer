@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.1";
+const BUILD = "52.2";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1274,9 +1274,10 @@ function processFrame(now, meta) {
     const dMt = Number.isFinite(mt) && Number.isFinite(lastMT) ? mt - lastMT : NaN;
     frameT += dMt > 0 && dMt < 0.5 ? dMt : (lastClk ? Math.max(clk - lastClk, 1e-3) : 0);
     lastMT = mt; lastClk = clk;
+    if (testOn && taOpen) { schedule(); return; } // Prove aperte: la camera in diretta si ferma PRIMA del modello (il modello segue un video alla volta)
     const useRoi = roi.on && !testOn; // nel TEST niente area di analisi: frame intero
-    const res = landmarker.detectForVideo(useRoi ? roiInput() : video, performance.now());
-    if (testOn && taOpen) { schedule(); return; } // Prove aperte: la camera in diretta si ferma
+    taTs = Math.max(taTs + 1, performance.now()); // tempi sempre crescenti anche dopo l'analisi delle prove
+    const res = landmarker.detectForVideo(useRoi ? roiInput() : video, taTs);
     if (testOn) { testFrame(res.landmarks?.[0] || null, frameT); schedule(); return; } // TEST: logica separata, l'allenamento non gira
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -1662,7 +1663,7 @@ function lvMotion(e) {
 // ---------- TEST · Prove: analisi dal video frame per frame, eventi, risultati ----------
 // Il video salvato viene riletto fotogramma per fotogramma (seek) col modello: angoli grezzi, anca e piede in px.
 // Eventi automatici (correggibili a mano): inizio movimento, stacco, atterraggio, fine ammortizzazione.
-// Scala px→cm dalla tibia (mediana del primo 0,3 s). Altezza = g·volo²/8.
+// Scala px→cm dalla tibia (mediana sui frame buoni). Curve pulite da taClean (grezzi in r.r). Altezza = g·volo²/8.
 const TA_EV = [["ini", "Inizio"], ["stc", "Stacco"], ["att", "Atterraggio"], ["amm", "Fine ammort."]];
 const taOv = document.getElementById("taOv"), taCanvas = document.getElementById("taCanvas"), taCtx = taCanvas.getContext("2d");
 const taSlider = document.getElementById("taSlider");
@@ -1670,12 +1671,14 @@ let taOpen = false, taCur = null, taIdx = 0, taSel = "stc", taVid = null, taUrl 
 
 function taSameDay(iso) { return new Date(iso).toDateString() === new Date().toDateString(); }
 function taMed(a) { const b = a.filter(v => v != null).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; }
-function taSeek(v, t) {
+function taSeek(v, t) { // → tempo vero del frame mostrato (mediaTime), null se il browser non lo dice
   return new Promise(res => {
-    let n = 0; const has = "requestVideoFrameCallback" in v, ok = () => ++n === (has ? 2 : 1) && res();
+    let n = 0, mt = null, done = false; const has = "requestVideoFrameCallback" in v;
+    const end = () => { if (!done) { done = true; res(mt); } }, ok = () => ++n === (has ? 2 : 1) && end();
     v.addEventListener("seeked", ok, { once: true });
-    if (has) v.requestVideoFrameCallback(ok);
+    if (has) v.requestVideoFrameCallback((_, m) => { mt = m?.mediaTime ?? null; ok(); });
     v.currentTime = t;
+    setTimeout(end, 1500);
   });
 }
 async function taVideo(prova) {
@@ -1689,16 +1692,25 @@ async function taVideo(prova) {
   taCanvas.width = taVid.videoWidth; taCanvas.height = taVid.videoHeight;
 }
 async function taAnalyze(prova) {
+  // Ogni riga = un frame vero del video (numero dal mediaTime): Safari a volte mostra un frame vecchio dopo il seek
+  // (soprattutto in fondo al file) → si riprova in un altro punto dello stesso frame; se resta doppio il frame si salta (poi stimato).
   const fps = prova.video_fps > 0 ? prova.video_fps : 60, n = Math.max(1, Math.floor((taVid.duration - 0.02) * fps));
-  const I = TL_IDX[prova.lato || "SX"], W = taVid.videoWidth, Hh = taVid.videoHeight, rows = [];
-  const busy = document.getElementById("taBusy");
+  const I = TL_IDX[prova.lato || "SX"], W = taVid.videoWidth, Hh = taVid.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 }));
+  const busy = document.getElementById("taBusy"), seen = new Set();
+  let doppi = 0;
   for (let i = 0; i < n; i++) {
     if (!taOpen) throw new Error("annullata");
-    const t = (i + 0.5) / fps;
-    await taSeek(taVid, t);
+    let fi = null;
+    for (const off of [0.5, 0.3, 0.7]) {
+      const mt = await taSeek(taVid, (i + off) / fps);
+      const k = mt == null ? i : Math.round(mt * fps);
+      if (k >= 0 && k < n && !seen.has(k)) { fi = k; break; }
+    }
+    if (fi == null) { doppi++; continue; }
+    seen.add(fi);
     taTs = Math.max(taTs + 1, performance.now());
     const lm = landmarker.detectForVideo(taVid, taTs).landmarks?.[0];
-    const row = { t: Math.round(t * 1000) / 1000 };
+    const row = rows[fi];
     if (lm) {
       const P = {}, ok = {};
       for (const k in I) { const p = lm[I[k]]; ok[k] = (p.visibility ?? 0) >= MIN_VIS; P[k] = [p.x * W, p.y * Hh]; }
@@ -1708,36 +1720,105 @@ async function taAnalyze(prova) {
       row.a = r1(ok.kn && ok.an && ok.toe ? tlAng3(P.kn, P.an, P.toe) : null);
       if (ok.sh && ok.hip) { const fwd = ok.he && ok.toe ? Math.sign(P.toe[0] - P.he[0]) || 1 : 1; row.tr = r1(Math.atan2((P.sh[0] - P.hip[0]) * fwd, P.hip[1] - P.sh[1]) * 180 / Math.PI); }
       row.hy = ok.hip ? r1(P.hip[1]) : null;
-      row.fy = ok.he || ok.toe ? r1(Math.max(ok.he ? P.he[1] : -1e9, ok.toe ? P.toe[1] : -1e9)) : null; // punto più basso del piede
-      row.sh = ok.kn && ok.an ? r1(Math.hypot(P.kn[0] - P.an[0], P.kn[1] - P.an[1])) : null;
-      row.p = Object.keys(I).map(k => ok[k] ? [Math.round(P[k][0]), Math.round(P[k][1])] : null); // per il disegno
+      row.p = Object.keys(I).map(k => ok[k] ? [Math.round(P[k][0]), Math.round(P[k][1])] : null); // spalla, anca, ginocchio, caviglia, tallone, punta
     }
-    rows.push(row);
     if (i % 10 === 0) busy.textContent = `Analisi del video… ${Math.round(100 * i / n)}%`;
   }
-  return { fps, rows };
+  const ana = { fps, rows, doppi };
+  taClean(ana, prova.tibia_cm);
+  return ana;
 }
-function taEvents(ana, prova) {
-  const R = ana.rows, n = R.length, nb = Math.max(3, Math.round(0.3 * ana.fps)); // piede e tibia fermi fino allo stacco: base 0,3 s; anca: primi 3 frame
-  const base = R.slice(0, nb), shank = taMed(base.map(r => r.sh)) || taMed(R.map(r => r.sh));
-  const s = prova.tibia_cm && shank ? prova.tibia_cm / shank : null; // cm per px
-  ana.cmPx = s;
-  const hip0 = taMed(R.slice(0, 3).map(r => r.hy)), ground = taMed(base.map(r => r.fy));
-  const up = R.map(r => r.fy == null || ground == null || !s ? null : (ground - r.fy) * s); // piede sopra il suolo (cm)
-  const dh = R.map(r => r.hy == null || hip0 == null || !s ? null : Math.abs(r.hy - hip0) * s);
-  const ev = { ini: null, stc: null, att: null, amm: null };
-  const k = up.findIndex((v, i) => v != null && v >= 4 && (up[i + 1] ?? 4) >= 4); // sicuramente in volo
-  if (k > 0) {
-    let j = k; while (j > 0 && (up[j - 1] ?? 0) > 1.5) j--; ev.stc = j;
-    let a = k; while (a < n && !(up[a] != null && up[a] <= 1.5)) a++; if (a < n) ev.att = a;
+const TA_V = 2; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
+function taHampel(x, w, floor) { // valore lontano dalla mediana dei vicini (±w frame) → null
+  const out = x.slice();
+  for (let i = 0; i < x.length; i++) {
+    if (x[i] == null) continue;
+    const win = []; for (let j = Math.max(0, i - w); j <= Math.min(x.length - 1, i + w); j++) if (j !== i && x[j] != null) win.push(x[j]);
+    if (win.length < 3) continue;
+    const m = taMed(win), mad = taMed(win.map(v => Math.abs(v - m)));
+    if (Math.abs(x[i] - m) > Math.max(3 * 1.4826 * mad, floor)) out[i] = null;
   }
+  return out;
+}
+function taFill(x, maxGap) { // buchi fino a maxGap frame: interpolazione lineare
+  const y = x.slice(), n = y.length; let i = 0;
+  while (i < n) {
+    if (y[i] != null) { i++; continue; }
+    let j = i; while (j < n && y[j] == null) j++;
+    if (i > 0 && j < n && j - i <= maxGap) for (let k = i; k < j; k++) y[k] = y[i - 1] + (y[j] - y[i - 1]) * (k - i + 1) / (j - i + 1);
+    i = j;
+  }
+  return y;
+}
+function taSmooth(x) { return x.map((v, i) => v == null ? null : ((x[i - 1] ?? v) + 2 * v + (x[i + 1] ?? v)) / 4); } // lisciatura leggera 1-2-1
+// Pulizia: 1) frame con tronco/coscia/tibia fuori ±20% dalla mediana di ±0,5 s = modello confuso → scartato tutto il frame;
+// 2) Hampel ±3 frame su ogni curva; 3) buchi ≤0,4 s interpolati; 4) angoli e anca lisciati 1-2-1 (la punta no: serve agli eventi).
+// I valori grezzi restano in r.r; r.x = 1 se il frame è stato scartato o stimato.
+const TA_KEYS = ["k", "h", "a", "tr", "hy", "ty"];
+function taClean(ana, tibiaCm) {
+  const R = ana.rows, n = R.length, fps = ana.fps, w = Math.round(0.5 * fps);
+  for (const r of R) if (!r.r) r.r = TA_KEYS.map(k => k === "ty" ? (r.p?.[5]?.[1] ?? null) : (r[k] ?? null)); // grezzi (p: spalla, anca, ginocchio, caviglia, tallone, punta)
+  const d = (p, a, b) => p && p[a] && p[b] ? Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]) : null;
+  const L = [[0, 1], [1, 2], [2, 3]].map(([a, b]) => R.map(r => d(r.p, a, b))); // tronco, coscia, tibia in px
+  const bad = R.map((r, i) => L.some(s => s[i] != null && (m => m && Math.abs(s[i] - m) > 0.2 * m)(taMed(s.slice(Math.max(0, i - w), i + w + 1)))));
+  const shank = taMed(L[2].filter((v, i) => !bad[i]));
+  const s = tibiaCm && shank ? tibiaCm / shank : null; ana.cmPx = s;
+  const px = cm => s ? cm / s : cm * 3; // soglie in px
+  const floor = { k: 3, h: 3, a: 3, tr: 3, hy: px(1), ty: px(1.5) }, gap = Math.round(0.4 * fps);
+  const out = {}, mod = bad.slice();
+  TA_KEYS.forEach((k, c) => {
+    const h = taHampel(R.map((r, i) => bad[i] ? null : r.r[c]), 3, floor[k]);
+    h.forEach((v, i) => { if (v == null && R[i].r[c] != null) mod[i] = true; });
+    const x = taFill(h, gap);
+    x.forEach((v, i) => { if (v != null && h[i] == null) mod[i] = true; });
+    out[k] = k === "ty" ? x : taSmooth(x);
+  });
+  R.forEach((r, i) => {
+    TA_KEYS.forEach(k => { const v = out[k][i]; r[k] = v == null ? null : Math.round(v * 10) / 10; });
+    r.fy = r.ty; r.sh = L[2][i] == null ? null : Math.round(L[2][i] * 10) / 10;
+    if (mod[i]) r.x = 1; else delete r.x;
+  });
+  ana.v = TA_V;
+}
+// Eventi sulla punta del piede (il tallone si alza prima dello stacco): volo sicuro = punta ≥6 cm sopra il suolo per ≥3 frame;
+// stacco = primo frame in aria (punta >2,5 cm sul suolo di partenza); atterraggio = primo frame con la punta entro 2,5 cm dal suolo
+// d'arrivo (il piede può atterrare un po' più avanti/indietro); conferma: ginocchio ≥140° allo stacco e all'atterraggio.
+// Inizio (SJ) = da quando l'anca sale senza fermarsi fino allo stacco; CMJ = l'anca si muove dalla posizione iniziale.
+function taEvents(ana, prova) {
+  const R = ana.rows, n = R.length, fps = ana.fps, s = ana.cmPx || 0.33, ev = { ini: null, stc: null, att: null, amm: null };
+  const ty = R.map(r => r.ty), hy = R.map(r => r.hy), first = Math.round(0.5 * fps);
+  const g0 = taMed(ty.slice(0, first)) ?? taMed(ty);
+  const up = (i, g) => ty[i] == null || g == null ? null : (g - ty[i]) * s;
+  let best = null, run = null; // tratto in aria più lungo
+  for (let i = 0; i <= n; i++) {
+    const v = i < n ? up(i, g0) : null;
+    if (v != null && v >= 6) { if (!run) run = [i, i]; else run[1] = i; }
+    else if (run) { if (run[1] - run[0] >= 2 && (!best || run[1] - run[0] > best[1] - best[0])) best = run; run = null; }
+  }
+  ana.warn = null;
+  if (best) {
+    let j = best[0]; while (j > 0 && (up(j - 1, g0) ?? 0) > 2.5) j--; ev.stc = j;
+    let a0 = best[1]; while (a0 < n && !(up(a0, g0) != null && up(a0, g0) <= 4)) a0++;
+    const g1 = a0 < n ? taMed(ty.slice(a0, a0 + Math.round(0.3 * fps))) : g0;
+    let a = best[1]; while (a < n && !(up(a, g1) != null && up(a, g1) <= 2.5)) a++;
+    if (a < n) ev.att = a;
+    const kOk = i => i == null || R[i].k == null || R[i].k >= 140;
+    if (!kOk(ev.stc) || !kOk(ev.att)) ana.warn = "Stacco/atterraggio da controllare (ginocchio piegato)";
+  } else ana.warn = "Volo non trovato: segna stacco e atterraggio a mano";
   const lim = ev.stc ?? n;
-  let i0 = dh.findIndex((v, i) => i < lim && v != null && v > 1); // anca spostata di più di 1 cm
-  if (i0 >= 0) { while (i0 > 0 && (dh[i0 - 1] ?? 0) > 0.3) i0--; ev.ini = i0; }
+  if (prova.tipo === "CMJ") {
+    const hip0 = taMed(hy.slice(0, 3)), dh = hy.map(v => v == null || hip0 == null ? null : Math.abs(v - hip0) * s);
+    let i0 = dh.findIndex((v, i) => i < lim && v != null && v > 1);
+    if (i0 >= 0) { while (i0 > 0 && (dh[i0 - 1] ?? 0) > 0.3) i0--; ev.ini = i0; }
+  } else if (ev.stc != null) { // SJ: risalendo dallo stacco finché l'anca sale ad almeno 0,25 cm per frame (15 cm/s)
+    const vel = j => hy[j - 1] == null || hy[j + 1] == null ? null : (hy[j - 1] - hy[j + 1]) / 2 * s;
+    let i0 = ev.stc; while (i0 > 1 && (vel(i0 - 1) ?? 0) > 0.25) i0--;
+    ev.ini = i0;
+  }
   if (ev.att != null) {
-    let best = ev.att; const end = Math.min(n - 1, ev.att + Math.round(ana.fps));
-    for (let i = ev.att; i <= end; i++) if (R[i].hy != null && (R[best].hy == null || R[i].hy > R[best].hy)) best = i;
-    ev.amm = best;
+    let m = ev.att; const end = Math.min(n - 1, ev.att + Math.round(fps));
+    for (let i = ev.att; i <= end; i++) if (hy[i] != null && (hy[m] == null || hy[i] > hy[m])) m = i;
+    ev.amm = m;
   }
   return ev;
 }
@@ -1789,7 +1870,7 @@ async function taLoad(id) {
   busy.textContent = "Apro il video…"; busy.classList.remove("hidden");
   try {
     await taVideo(prova);
-    if (!prova.ana?.rows) {
+    if (!prova.ana?.rows || prova.ana.v !== TA_V) { // prova mai analizzata o analizzata con la versione vecchia
       const ana = await taAnalyze(prova);
       ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana);
       prova.ana = ana; await taSaveAna(prova); taRenderList(id);
@@ -1814,7 +1895,7 @@ function taDraw() {
   }
   const ev = TA_EV.find(([k]) => taCur.ana.ev[k] === taIdx);
   const f = v => v == null ? "--" : Math.round(v) + "°";
-  document.getElementById("taTime").textContent = `frame ${taIdx + 1}/${taCur.ana.rows.length} · ${R.t.toFixed(3).replace(".", ",")} s · gin ${f(R.k)} · anca ${f(R.h)} · cav ${f(R.a)} · tronco ${f(R.tr)}${ev ? " · " + ev[1].toUpperCase() : ""}`;
+  document.getElementById("taTime").textContent = `frame ${taIdx + 1}/${taCur.ana.rows.length} · ${R.t.toFixed(3).replace(".", ",")} s · gin ${f(R.k)} · anca ${f(R.h)} · cav ${f(R.a)} · tronco ${f(R.tr)}${R.x ? " · stimato (punti non affidabili)" : ""}${ev ? " · " + ev[1].toUpperCase() : ""}`;
   taSlider.value = taIdx;
   taRenderEv(); taChart();
 }
@@ -1842,7 +1923,10 @@ function taChart() {
     g.strokeStyle = "rgba(255,255,255,.45)"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(i), T); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
     g.fillStyle = "#c9cad0"; g.fillText(l, Math.min(W - 30, Math.max(L + 30, X(i))), 2);
   }
-  for (const [key, col] of [["k", COL], ["a", "#4fc3f7"]]) {
+  for (const [key, col, c] of [["k", COL, 0], ["a", "#4fc3f7", 2]]) { // grezzo (tenue) sotto al filtrato
+    g.strokeStyle = col; g.globalAlpha = 0.25; g.lineWidth = 1; g.beginPath(); let p0 = false;
+    R.forEach((r, i) => { const v = r.r?.[c]; if (v == null || v < lo || v > hi) { p0 = false; return; } p0 ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); p0 = true; });
+    g.stroke(); g.globalAlpha = 1;
     g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); let pen = false;
     R.forEach((r, i) => { if (r[key] == null) { pen = false; return; } pen ? g.lineTo(X(i), Y(r[key])) : g.moveTo(X(i), Y(r[key])); pen = true; });
     g.stroke();
@@ -1870,7 +1954,7 @@ function taRenderEv() {
   const r = a.res, f = v => v == null ? "--" : String(v).replace(".", ",");
   const ang = (i, key) => i == null || R[i][key] == null ? "--" : Math.round(R[i][key]) + "°";
   document.getElementById("taRes").innerHTML =
-    `<div class="taKpi"><div><b>${f(r.altezza_cm)}</b><span>Altezza cm (volo)</span></div><div><b>${f(r.volo_ms)}</b><span>Volo ms</span></div><div><b>${f(r.spinta_ms)}</b><span>Spinta ms</span></div><div><b>${f(r.ammort_ms)}</b><span>Ammortizz. ms</span></div><div><b>${r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"}</b><span>Ginocchio min</span></div></div>` +
+    (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi"><div><b>${f(r.altezza_cm)}</b><span>Altezza cm (volo)</span></div><div><b>${f(r.volo_ms)}</b><span>Volo ms</span></div><div><b>${f(r.spinta_ms)}</b><span>Spinta ms</span></div><div><b>${f(r.ammort_ms)}</b><span>Ammortizz. ms</span></div><div><b>${r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"}</b><span>Ginocchio min</span></div></div>` +
     `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th></tr>` +
     TA_EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td></tr>`).join("") + `</table>`;
 }
@@ -1909,8 +1993,8 @@ document.getElementById("taExp").addEventListener("click", async () => {
   if (p.ana?.rows) {
     const ev = {}; for (const [k, l] of TA_EV) if (p.ana.ev[k] != null) ev[p.ana.ev[k]] = l;
     const q = v => v == null ? "" : String(v).replace(".", ",");
-    const csv = ["frame;t_s;ginocchio;anca;caviglia;tronco;anca_y_px;piede_y_px;tibia_px;evento",
-      ...p.ana.rows.map((r, i) => [i, q(r.t), q(r.k), q(r.h), q(r.a), q(r.tr), q(r.hy), q(r.fy), q(r.sh), ev[i] || ""].join(";"))].join("\n");
+    const csv = ["frame;t_s;ginocchio;anca;caviglia;tronco;anca_y_px;punta_y_px;tibia_px;stimato;ginocchio_grezzo;anca_grezzo;caviglia_grezzo;tronco_grezzo;anca_y_grezzo;punta_y_grezzo;evento",
+      ...p.ana.rows.map((r, i) => [i, q(r.t), q(r.k), q(r.h), q(r.a), q(r.tr), q(r.hy), q(r.ty ?? r.fy), q(r.sh), r.x ? 1 : 0, ...(r.r || []).map(q), ev[i] || ""].join(";"))].join("\n");
     files.push(new File(["\ufeff" + csv], `${nome}.csv`, { type: "text/csv" }));
   }
   const { video: _v, ...meta } = p;
