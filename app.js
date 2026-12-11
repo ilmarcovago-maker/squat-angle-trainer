@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "50";
+const BUILD = "51";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1609,6 +1609,7 @@ async function testLiveOpen() {
   if (!landmarker) { msg.textContent = "Modello ancora in caricamento, riprova tra poco"; return; }
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); // sbloccato dal tocco (iOS)
   if (audioCtx.state === "suspended") audioCtx.resume();
+  lvStart(); // permesso sensori chiesto dentro il tocco (iOS)
   try {
     if (!video.srcObject) { msg.textContent = "Avvio camera…"; await startCamera(); keepAwake(); overlay.classList.add("hidden"); }
   } catch (e) { msg.textContent = `Errore camera: ${e.message || e.name}`; return; }
@@ -1628,6 +1629,35 @@ document.getElementById("tlEnd").addEventListener("click", () => {
   document.getElementById("testLive").classList.add("hidden");
   angleFilter.reset(); hipFilter.reset(); filterSide = null; // l'allenamento riparte pulito
 });
+
+// ---------- TEST · livella (sensori dell'iPad) ----------
+// Gravità nelle coordinate dell'iPad: laterale = inclinazione nel piano dello schermo, avanti/indietro = uscita dal piano.
+// Solo valori assoluti (il segno dei sensori cambia tra Safari e altri browser). Verde se entrambi ≤ 1°.
+const LV_OK = 1, lvEl = document.getElementById("tlLevel");
+let lvOn = false, lvG = null;
+function lvStart() {
+  if (lvOn) return;
+  const go = () => { lvOn = true; window.addEventListener("devicemotion", lvMotion); };
+  if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+    DeviceMotionEvent.requestPermission().then(r => r === "granted" ? go() : (lvEl.textContent = "Livella: permesso negato"))
+      .catch(() => { lvEl.textContent = "Livella: permesso negato"; });
+  } else if (typeof DeviceMotionEvent !== "undefined") go();
+  else lvEl.textContent = "Livella non disponibile";
+}
+function lvMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  const g = [a.x, a.y, a.z];
+  lvG = lvG ? lvG.map((v, i) => v + 0.15 * (g[i] - v)) : g; // filtro passa-basso
+  if (!testOn) return;
+  const [x, y, z] = lvG, n = Math.hypot(x, y, z); if (!n) return;
+  const ang = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180;
+  const xs = x * Math.cos(ang) + y * Math.sin(ang), ys = -x * Math.sin(ang) + y * Math.cos(ang); // assi dello schermo
+  const lat = Math.abs(Math.atan2(xs, Math.abs(ys)) * 180 / Math.PI);
+  const avi = Math.abs(Math.asin(Math.max(-1, Math.min(1, z / n))) * 180 / Math.PI);
+  const f = v => v.toFixed(1).replace(".", ",") + "°";
+  lvEl.className = lat <= LV_OK && avi <= LV_OK ? "ok" : "ko";
+  lvEl.innerHTML = `<span>↔ ${f(lat)}</span><span>↕ ${f(avi)}</span>`;
+}
 
 // ---------- TEST · Prove: analisi dal video frame per frame, eventi, risultati ----------
 // Il video salvato viene riletto fotogramma per fotogramma (seek) col modello: angoli grezzi, anca e piede in px.

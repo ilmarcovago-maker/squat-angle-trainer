@@ -293,3 +293,5 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taTab { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .taTab th { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8b8d94; font-weight: 600; padding: 4px; }
 .taTab td { padding: 5px; text-align: center; border-top: 1px solid rgba(255,255,255,.08); } .taTab td:first-child { text-align: left; color: #c9cad0; }
+#tlLevel { display: flex; gap: 12px; padding: 6px 14px; border-radius: 999px; font-size: 16px; font-weight: 700; background: rgba(40,40,44,.85); font-variant-numeric: tabular-nums; }
+#tlLevel.ok { background: #1fa85a; } #tlLevel.ko { background: #c0261d; }
