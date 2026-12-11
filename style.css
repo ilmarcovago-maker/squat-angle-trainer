@@ -276,7 +276,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taItem.on { border-color: #e30613; background: #2a1517; } .taItem.scart { opacity: .45; }
 .taEmpty { color: #8b8d94; font-size: 15px; }
 .taView { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
-.taCanWrap { position: relative; flex: none; height: 46vh; background: #000; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.taCanWrap { position: relative; flex: none; height: 40vh; background: #000; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 #taCanvas { max-width: 100%; max-height: 100%; }
 #taBusy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; background: rgba(0,0,0,.7); }
 .taCtl { display: flex; gap: 8px; align-items: center; }
@@ -295,3 +295,4 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taTab td { padding: 5px; text-align: center; border-top: 1px solid rgba(255,255,255,.08); } .taTab td:first-child { text-align: left; color: #c9cad0; }
 #tlLevel { display: flex; gap: 12px; padding: 6px 14px; border-radius: 999px; font-size: 16px; font-weight: 700; background: rgba(40,40,44,.85); font-variant-numeric: tabular-nums; }
 #tlLevel.ok { background: #1fa85a; } #tlLevel.ko { background: #c0261d; }
+#taChart { flex: none; width: 100%; height: 170px; background: #141518; border-radius: 12px; touch-action: manipulation; }

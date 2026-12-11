@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "51";
+const BUILD = "52";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1816,8 +1816,45 @@ function taDraw() {
   const f = v => v == null ? "--" : Math.round(v) + "°";
   document.getElementById("taTime").textContent = `frame ${taIdx + 1}/${taCur.ana.rows.length} · ${R.t.toFixed(3).replace(".", ",")} s · gin ${f(R.k)} · anca ${f(R.h)} · cav ${f(R.a)} · tronco ${f(R.tr)}${ev ? " · " + ev[1].toUpperCase() : ""}`;
   taSlider.value = taIdx;
-  taRenderEv();
+  taRenderEv(); taChart();
 }
+// Grafico ginocchio e caviglia frame per frame: linee tratteggiate = eventi, linea rossa = frame mostrato. Tocco = vai a quel frame.
+const taChartEl = document.getElementById("taChart");
+function taChart() {
+  const a = taCur?.ana; if (!a) return;
+  const c = taChartEl, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const R = a.rows, n = R.length, L = 44, Rt = 8, T = 18, B = 16;
+  const vals = R.flatMap(r => [r.k, r.a]).filter(v => v != null);
+  if (!vals.length) return;
+  const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
+  const X = i => L + (W - L - Rt) * (n > 1 ? i / (n - 1) : 0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  g.font = "11px -apple-system, system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
+  for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) {
+    g.strokeStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rt, Y(v)); g.stroke();
+    g.fillStyle = "#8b8d94"; g.fillText(v + "°", L - 6, Y(v));
+  }
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (const [k, l] of TA_EV) {
+    const i = a.ev[k]; if (i == null) continue;
+    g.strokeStyle = "rgba(255,255,255,.45)"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(i), T); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#c9cad0"; g.fillText(l, Math.min(W - 30, Math.max(L + 30, X(i))), 2);
+  }
+  for (const [key, col] of [["k", COL], ["a", "#4fc3f7"]]) {
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); let pen = false;
+    R.forEach((r, i) => { if (r[key] == null) { pen = false; return; } pen ? g.lineTo(X(i), Y(r[key])) : g.moveTo(X(i), Y(r[key])); pen = true; });
+    g.stroke();
+  }
+  g.strokeStyle = "#ff3b30"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(taIdx), T); g.lineTo(X(taIdx), H - B); g.stroke();
+  g.textAlign = "left"; g.textBaseline = "bottom"; g.fillStyle = COL; g.fillText("■ Ginocchio", L, H); g.fillStyle = "#4fc3f7"; g.fillText("■ Caviglia", L + 90, H);
+}
+taChartEl.addEventListener("click", e => {
+  const a = taCur?.ana; if (!a) return;
+  const r = taChartEl.getBoundingClientRect(), L = 44, Rt = 8, f = (e.clientX - r.left - L) / (r.width - L - Rt);
+  taStop(); taGo(Math.round(Math.max(0, Math.min(1, f)) * (a.rows.length - 1)));
+});
 async function taGo(i) {
   if (!taCur?.ana) return;
   taIdx = Math.max(0, Math.min(taCur.ana.rows.length - 1, i));
