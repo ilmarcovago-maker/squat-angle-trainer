@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "48";
+const BUILD = "49";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1415,10 +1415,88 @@ let tl = null; // stato della prova in corso
 let tlFpsN = 0, tlFpsT0 = 0;
 
 function tlReset() {
-  tl = { state: "pos", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0 };
+  tl = { state: "pos", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0, cm: 0, fr: [], rec: null, id: null };
   Object.values(tlF).forEach(f => f.reset());
-  tlBig.classList.add("hidden"); tlNew.classList.add("hidden");
+  tlBig.classList.add("hidden"); tlNew.classList.add("hidden"); tlDel.classList.add("hidden");
+  tlRec.classList.toggle("hidden", testCfg.tipo !== "CMJ"); tlRec.disabled = false;
 }
+
+// ---------- TEST · registrazione e salvataggio sull'iPad (IndexedDB) ----------
+// Ogni prova = video della camera + serie per frame (angoli grezzi, anca in px, visibilità) + esito.
+// Si salva SEMPRE, anche NON VALIDA (scelta Marco): l'esito resta scritto nella prova.
+const tlDel = document.getElementById("tlDel"), tlRec = document.getElementById("tlRec");
+const TL_PRE = 1.0, TL_CMJ_REC = 5; // s di serie prima del VAI; durata registrazione CMJ
+let tdbP = null;
+function tdb() {
+  if (!tdbP) tdbP = new Promise((ok, ko) => {
+    const r = indexedDB.open("sat_test", 1);
+    r.onupgradeneeded = () => { const st = r.result.createObjectStore("prove", { keyPath: "client_id" }); st.createIndex("atleta", "atleta_id"); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  });
+  return tdbP;
+}
+async function tdbTx(mode, fn) {
+  const db = await tdb();
+  return new Promise((ok, ko) => { const tx = db.transaction("prove", mode); const res = fn(tx.objectStore("prove")); tx.oncomplete = () => ok(res?.result); tx.onerror = () => ko(tx.error); });
+}
+async function tlSavedUi() {
+  if (!testAthlete) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const all = await tdbTx("readonly", st => st.index("atleta").getAll(testAthlete.id)).catch(() => []);
+  const oggi = (all || []).filter(p => p.ts.slice(0, 10) === day && !p.scartata);
+  document.getElementById("tlSaved").textContent = oggi.length ? `Prove salvate oggi: ${oggi.length}` : "";
+}
+function tlMime() {
+  for (const m of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"]) if (window.MediaRecorder?.isTypeSupported?.(m)) return m;
+  return "";
+}
+function tlRecStart() {
+  if (!window.MediaRecorder || !video.srcObject) return;
+  const mime = tlMime(), chunks = [];
+  try {
+    const r = new MediaRecorder(video.srcObject, mime ? { mimeType: mime } : undefined);
+    r.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+    tl.rec = { r, chunks, mime: r.mimeType || mime, clk0: performance.now(), t0: tl.fr.length ? tl.fr[tl.fr.length - 1][0] : 0 };
+    r.start();
+  } catch (e) { console.warn("Registrazione non disponibile", e); tl.rec = null; }
+}
+function tlRecStop() { // risolve col Blob del video (o null)
+  const rec = tl.rec; if (!rec) return Promise.resolve(null);
+  return new Promise(ok => { rec.r.onstop = () => ok(new Blob(rec.chunks, { type: rec.mime || "video/mp4" })); try { rec.r.stop(); } catch { ok(null); } });
+}
+async function tlSave(valida, motivo) {
+  const cur = tl, frames = cur.fr.slice(), pr = loadProfiles()[testAthlete?.id] || {};
+  const blob = await tlRecStop();
+  const prova = {
+    client_id: newId(), ts: new Date().toISOString(), app_versione: BUILD,
+    atleta_id: testAthlete?.id ?? null, atleta: testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "",
+    tipo: testCfg.tipo, ang_obiettivo: testCfg.tipo === "CMJ" ? null : testCfg.ang, lato: testCfg.lato,
+    tibia_cm: pr.tibiaCm ?? null, arto_cm: pr.artoCm ?? null,
+    valida, motivo, ang_partenza: cur.angVai ? Math.round(cur.angVai * 10) / 10 : null,
+    contromovimento_deg: cur.cm ? Math.round(cur.cm * 10) / 10 : 0, scartata: false,
+    video_w: video.videoWidth, video_h: video.videoHeight,
+    // colonne di frames: t (s, orologio dei frame), clk (ms, orologio iPad), ginocchio, anca, caviglia, tronco (° grezzi), anca_y (px), vis (min)
+    frames_col: ["t", "clk", "ginocchio", "anca", "caviglia", "tronco", "anca_y_px", "vis"], frames,
+    video_t0: cur.rec?.t0 ?? null, video_clk0: cur.rec?.clk0 ?? null, video_mime: blob?.type || null, video: blob,
+  };
+  try {
+    await tdbTx("readwrite", st => st.put(prova));
+    if (tl === cur) { cur.id = prova.client_id; tlDel.classList.remove("hidden"); }
+    tlTxt.textContent += blob ? "  ·  salvata" : "  ·  salvata (senza video)";
+  } catch (e) { console.error(e); tlTxt.textContent += "  ·  ERRORE salvataggio"; }
+  tlSavedUi();
+}
+tlDel.addEventListener("click", async () => {
+  if (!tl?.id) return;
+  const id = tl.id;
+  await tdbTx("readwrite", st => { const g = st.get(id); g.onsuccess = () => { if (g.result) { g.result.scartata = true; st.put(g.result); } }; });
+  tlDel.classList.add("hidden"); tlTxt.textContent += "  ·  scartata"; tlSavedUi();
+});
+tlRec.addEventListener("click", () => { // CMJ: registra TL_CMJ_REC secondi
+  if (tl.state !== "pos") return;
+  tl.state = "cmj"; tl.tVai = null; tlRec.disabled = true; tlRecStart();
+  tlBig.textContent = "VAI"; tlBig.className = "vai"; tlBeep();
+});
 function tlP(p) { return [p.x * tlCanvas.width, p.y * tlCanvas.height]; }
 function tlOk(p) { return p && (p.visibility ?? 0) >= MIN_VIS && p.x > 0.01 && p.x < 0.99 && p.y > 0.01 && p.y < 0.99; }
 function tlAng3(a, b, c) { // angolo interno in b (gradi)
@@ -1436,7 +1514,7 @@ function tlBeep() { // suona sempre (anche con i beep dell'allenamento spenti)
 function tlSet(cls, txt) { tlBox.className = "tlBox " + cls; tlTxt.textContent = txt; }
 function tlFmt(v) { return v == null ? "--" : `${Math.round(v)}°`; }
 function tlEsito(ok, txt) {
-  tl.state = "esito";
+  tl.state = "esito"; tlSave(ok, ok ? null : txt);
   tlBig.textContent = ok ? "VALIDA" : "NON VALIDA"; tlBig.className = ok ? "ok" : "ko";
   tlSet(ok ? "green" : "red", txt);
   tlNew.classList.remove("hidden");
@@ -1455,6 +1533,12 @@ function testFrame(lm, t) {
   if (ok.sh && ok.hip) {
     const fwd = ok.he && ok.toe ? Math.sign(P.toe[0] - P.he[0]) || 1 : 1; // verso dello sguardo dal piede
     T = Math.atan2((P.sh[0] - P.hip[0]) * fwd, P.hip[1] - P.sh[1]) * 180 / Math.PI;
+  }
+  if (tl && tl.state !== "esito") { // serie per frame (valori grezzi): prima del VAI tiene solo l'ultimo secondo
+    const r1 = v => v == null ? null : Math.round(v * 10) / 10;
+    const vis = lm ? Math.min(...["hip", "kn", "an"].map(k => lm[I[k]].visibility ?? 0)) : 0;
+    tl.fr.push([Math.round(t * 1000) / 1000, Math.round(performance.now()), r1(K), r1(H), r1(A), r1(T), ok.hip ? r1(P.hip[1]) : null, Math.round(vis * 100) / 100]);
+    if (tl.state === "pos") while (tl.fr.length && t - tl.fr[0][0] > TL_PRE) tl.fr.shift();
   }
   K = K == null ? (tlF.k.reset(), null) : tlF.k.filter(K, t);
   H = H == null ? (tlF.h.reset(), null) : tlF.h.filter(H, t);
@@ -1480,7 +1564,15 @@ function testFrame(lm, t) {
   const now = performance.now();
   if (now - tlFpsT0 >= 1000) { document.getElementById("tlFps").textContent = `${Math.round(tlFpsN * 1000 / (now - tlFpsT0))} fps`; tlFpsN = 0; tlFpsT0 = now; }
 
-  if (testCfg.tipo === "CMJ") { tlSet("grey", lm ? "CMJ: angoli in diretta" : "Giocatore non trovato"); return; }
+  if (testCfg.tipo === "CMJ") {
+    if (tl.state === "cmj") {
+      if (tl.tVai == null) tl.tVai = t;
+      const left = TL_CMJ_REC - (t - tl.tVai);
+      tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
+      if (left <= 0) { tl.state = "esito"; tlBig.classList.add("hidden"); tlSet("grey", "CMJ registrato"); tlSave(true, null); tlNew.classList.remove("hidden"); }
+    } else if (tl.state === "pos") tlSet("grey", lm ? "CMJ: tocca Registra" : "Giocatore non trovato");
+    return;
+  }
   const target = testCfg.ang;
 
   if (tl.state === "pos") {
@@ -1494,18 +1586,19 @@ function testFrame(lm, t) {
     const held = t - tl.buf[0][0];
     if (held < TL_HOLD - 0.02) { tlSet("amber", `Fermo… ${held.toFixed(1).replace(".", ",")} / ${TL_HOLD} s`); return; }
     tl.state = "vai"; tl.tVai = t; tl.angVai = K; tl.minK = K;
-    tlBig.textContent = "VAI"; tlBig.className = "vai"; tlBeep();
+    tlBig.textContent = "VAI"; tlBig.className = "vai"; tlBeep(); tlRecStart();
     tlSet("green", `Partenza a ${Math.round(K)}°`);
     return;
   }
   if (tl.state === "vai") {
     if (K == null) return; // ginocchio perso per un frame: si aspetta
-    if (!tl.push) {
+    if (!tl.push) { // il contromovimento si segna ma la prova continua (si registra comunque)
       tl.minK = Math.min(tl.minK, K);
-      if (tl.angVai - tl.minK > TL_CM) return tlEsito(false, `Contromovimento di ${Math.round(tl.angVai - tl.minK)}° prima della spinta`);
+      if (tl.angVai - tl.minK > TL_CM) tl.cm = tl.angVai - tl.minK;
       if (K > tl.angVai + TL_PUSH) { tl.push = true; tl.tPush = t; return; }
-      if (t - tl.tVai > TL_WAIT) return tlEsito(false, `Nessuna spinta entro ${TL_WAIT} s dal VAI`);
-    } else if (t - tl.tPush > 1.5) {
+      if (t - tl.tVai > TL_WAIT) return tlEsito(false, (tl.cm ? `Contromovimento di ${Math.round(tl.cm)}° · ` : "") + `Nessuna spinta entro ${TL_WAIT} s dal VAI`);
+    } else if (t - tl.tPush > 2.5) {
+      if (tl.cm) return tlEsito(false, `Contromovimento di ${Math.round(tl.cm)}° prima della spinta`);
       return tlEsito(true, `Partenza ${Math.round(tl.angVai)}°  ·  discesa max ${Math.max(0, Math.round(tl.angVai - tl.minK))}°`);
     }
   }
@@ -1522,7 +1615,7 @@ async function testLiveOpen() {
   msg.textContent = "";
   document.getElementById("tlAth").textContent = testAthlete ? testAthlete.cognome : "";
   document.getElementById("tlTipo").textContent = `${testCfg.tipo === "CMJ" ? "CMJ" : "SJ " + testCfg.ang + "°"} · ${testCfg.lato}`;
-  tlReset(); tlFpsN = 0; tlFpsT0 = performance.now();
+  tlReset(); tlFpsN = 0; tlFpsT0 = performance.now(); tlSavedUi();
   testOn = true;
   document.getElementById("testLive").classList.remove("hidden");
   if (!loopOn) { loopOn = true; schedule(); }
@@ -1530,6 +1623,7 @@ async function testLiveOpen() {
 document.getElementById("tsGo").addEventListener("click", testLiveOpen);
 tlNew.addEventListener("click", tlReset);
 document.getElementById("tlEnd").addEventListener("click", () => {
+  if (tl?.rec && tl.state !== "esito") try { tl.rec.r.stop(); } catch {} // prova interrotta: niente salvataggio
   testOn = false; tl = null;
   document.getElementById("testLive").classList.add("hidden");
   angleFilter.reset(); hipFilter.reset(); filterSide = null; // l'allenamento riparte pulito
