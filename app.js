@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.5";
+const BUILD = "52.6";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1899,7 +1899,7 @@ function taDraw() {
   taSlider.value = taIdx;
   taRenderEv(); taChart(); taHip();
 }
-// Grafico ginocchio e caviglia frame per frame: linee tratteggiate = eventi, linea rossa = frame mostrato. Tocco = vai a quel frame.
+// Grafico ginocchio e caviglia frame per frame (stile del trocantere): tratteggi = eventi, linea bianca e pallini = frame mostrato. Tocco = vai a quel frame.
 const taChartEl = document.getElementById("taChart");
 function taChart() {
   const a = taCur?.ana; if (!a) return;
@@ -1907,36 +1907,68 @@ function taChart() {
   if (!W || !H) return;
   c.width = W * dpr; c.height = H * dpr;
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const R = a.rows, n = R.length, L = 44, Rt = 8, T = 18, B = 16;
+  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  const R = a.rows, n = R.length, L = 40, Rt = 16, T = 40, B = 22;
   const vals = R.flatMap(r => [r.k, r.a]).filter(v => v != null);
   if (!vals.length) return;
   const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
   const X = i => L + (W - L - Rt) * (n > 1 ? i / (n - 1) : 0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  g.font = "11px -apple-system, system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
+  c._geo = { x0: L, pw: W - L - Rt, n };
+  const SER = [["k", "#ffd60a", 0, "Ginocchio"], ["a", "#64d2ff", 2, "Caviglia"]];
+  // titolo e legenda
+  font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Angoli", 16, 12);
+  let lx = 16 + g.measureText("Angoli").width + 22; font(11);
+  for (const [, col, , nome] of SER) { g.fillStyle = col; g.beginPath(); g.roundRect(lx, 17, 14, 4, 2); g.fill(); g.fillStyle = "#c9cad0"; g.fillText(nome, lx + 20, 13); lx += 20 + g.measureText(nome).width + 18; }
+  font(10); g.fillStyle = "#6e7079"; g.fillText("linea tenue = dato grezzo", lx + 6, 14);
+  // griglia leggera
+  g.textAlign = "right"; g.textBaseline = "middle"; font(10);
   for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) {
-    g.strokeStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rt, Y(v)); g.stroke();
-    g.fillStyle = "#8b8d94"; g.fillText(v + "°", L - 6, Y(v));
+    g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1; g.setLineDash([2, 4]);
+    g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rt, Y(v)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#6e7079"; g.fillText(v + "°", L - 8, Y(v));
   }
-  g.textAlign = "center"; g.textBaseline = "top";
+  // eventi: linea sottile + etichetta a pillola
+  font(10, 600);
   for (const [k, l] of TA_EV) {
     const i = a.ev[k]; if (i == null) continue;
-    g.strokeStyle = "rgba(255,255,255,.45)"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(i), T); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
-    g.fillStyle = "#c9cad0"; g.fillText(l, Math.min(W - 30, Math.max(L + 30, X(i))), 2);
+    g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(X(i), T - 2); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
   }
-  for (const [key, col, c] of [["k", COL, 0], ["a", "#4fc3f7", 2]]) { // grezzo (tenue) sotto al filtrato
-    g.strokeStyle = col; g.globalAlpha = 0.25; g.lineWidth = 1; g.beginPath(); let p0 = false;
-    R.forEach((r, i) => { const v = r.r?.[c]; if (v == null || v < lo || v > hi) { p0 = false; return; } p0 ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); p0 = true; });
+  const used = [];
+  for (const [k, l] of TA_EV) {
+    const i = a.ev[k]; if (i == null) continue;
+    const tw = g.measureText(l).width + 12; let px = Math.min(W - Rt - tw, Math.max(L, X(i) - tw / 2)), py = T - 22;
+    if (used.some(u => px < u + 4)) py = T - 4; // etichette vicine: la seconda scende di una riga
+    used.push(px + tw);
+    g.fillStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.roundRect(px, py, tw, 16, 8); g.fill();
+    g.fillStyle = "#c9cad0"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, px + 6, py + 8.5);
+  }
+  // curve: grezzo tenue + filtrato morbido con alone
+  g.lineCap = g.lineJoin = "round";
+  for (const [key, col, ci] of SER) {
+    g.strokeStyle = col; g.globalAlpha = 0.2; g.lineWidth = 1; g.beginPath(); let p0 = false;
+    R.forEach((r, i) => { const v = r.r?.[ci]; if (v == null || v < lo || v > hi) { p0 = false; return; } p0 ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); p0 = true; });
     g.stroke(); g.globalAlpha = 1;
-    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); let pen = false;
-    R.forEach((r, i) => { if (r[key] == null) { pen = false; return; } pen ? g.lineTo(X(i), Y(r[key])) : g.moveTo(X(i), Y(r[key])); pen = true; });
-    g.stroke();
+    const runs = []; let cur = [];
+    R.forEach((r, i) => { if (r[key] == null) { if (cur.length) runs.push(cur); cur = []; } else cur.push([X(i), Y(r[key])]); }); if (cur.length) runs.push(cur);
+    g.strokeStyle = col; g.lineWidth = 3; g.shadowColor = col + "80"; g.shadowBlur = 6;
+    for (const P of runs) {
+      g.beginPath(); g.moveTo(...P[0]);
+      for (let k = 1; k < P.length - 1; k++) g.quadraticCurveTo(P[k][0], P[k][1], (P[k][0] + P[k + 1][0]) / 2, (P[k][1] + P[k + 1][1]) / 2);
+      if (P.length > 1) g.lineTo(...P[P.length - 1]); g.stroke();
+    }
+    g.shadowBlur = 0;
   }
-  g.strokeStyle = "#ff3b30"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(taIdx), T); g.lineTo(X(taIdx), H - B); g.stroke();
-  g.textAlign = "left"; g.textBaseline = "bottom"; g.fillStyle = COL; g.fillText("■ Ginocchio", L, H); g.fillStyle = "#4fc3f7"; g.fillText("■ Caviglia", L + 90, H);
+  // frame mostrato: linea + pallini sui valori
+  const xi = X(taIdx); g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xi, T - 2); g.lineTo(xi, H - B); g.stroke();
+  for (const [key, col] of SER) { const v = R[taIdx]?.[key]; if (v == null) continue; g.beginPath(); g.arc(xi, Y(v), 5, 0, 2 * Math.PI); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke(); }
+  // asse del tempo
+  font(10); g.fillStyle = "#6e7079"; g.textBaseline = "top";
+  g.textAlign = "left"; g.fillText("0 s", L, H - B + 6);
+  g.textAlign = "right"; g.fillText(`${R[n - 1].t.toFixed(1).replace(".", ",")} s`, W - Rt, H - B + 6);
 }
 taChartEl.addEventListener("click", e => {
-  const a = taCur?.ana; if (!a) return;
-  const r = taChartEl.getBoundingClientRect(), L = 44, Rt = 8, f = (e.clientX - r.left - L) / (r.width - L - Rt);
+  const a = taCur?.ana, geo = taChartEl._geo; if (!a || !geo) return;
+  const r = taChartEl.getBoundingClientRect(), f = (e.clientX - r.left - geo.x0) / geo.pw;
   taStop(); taGo(Math.round(Math.max(0, Math.min(1, f)) * (a.rows.length - 1)));
 });
 // Trocantere (anca): spostamento verticale nel tempo, 0 = posizione all'inizio della spinta, + = in alto.
