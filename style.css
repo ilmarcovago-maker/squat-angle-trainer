@@ -189,3 +189,14 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #serDel { color: #ff5a5f; border-color: rgba(255,90,95,.5); background: transparent; }
 #serDel.armed { background: #e30613; border-color: #e30613; color: #fff; }
 #serSend { background: #e30613; border-color: #e30613; }
+
+/* Scelta modalità TEST / ALLENAMENTO e schermata TEST */
+#modeScreen, #testScreen { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0c0d0f; color: #f2f2f4; padding: calc(20px + env(safe-area-inset-top, 0)) 28px calc(28px + env(safe-area-inset-bottom, 0)); }
+#modeScreen h1, #testScreen h1 { font-size: 28px; font-weight: 700; }
+.modeBtns { display: flex; gap: 24px; width: 100%; max-width: 900px; }
+.modeBtns button { flex: 1; min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 44px; font-weight: 800; letter-spacing: .04em; color: #fff; border: 1px solid rgba(255,255,255,.12); border-radius: 28px; background: #1a1b1f; }
+#modeTest { background: linear-gradient(160deg, #e30613 0%, #8e040c 100%); }
+.modeBtns small { font-size: 16px; font-weight: 500; letter-spacing: 0; color: rgba(255,255,255,.75); }
+#testScreen p { font-size: 18px; color: #8b8d94; }
+#testBack { font-size: 17px; font-weight: 600; padding: 14px 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: #1a1b1f; color: #f2f2f4; }
+@media (orientation: portrait) { .modeBtns { flex-direction: column; } .modeBtns button { min-height: 200px; } }

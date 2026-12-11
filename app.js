@@ -21,6 +21,19 @@ function updUi() {
   updNow.classList.toggle("ready", ready);
 }
 updBtn.addEventListener("click", () => { setBox.classList.toggle("hidden"); updUi(); mvUi(); }); // ingranaggio = pannello Impostazioni
+// ---------- Scelta modalità: TEST / ALLENAMENTO ----------
+// All'apertura si sceglie sempre (non si ricorda). ALLENAMENTO = app di sempre, invariata.
+const modeScreen = document.getElementById("modeScreen"), testScreen = document.getElementById("testScreen");
+function showMode() { testScreen.classList.add("hidden"); modeScreen.classList.remove("hidden"); }
+document.getElementById("modeTrain").addEventListener("click", () => modeScreen.classList.add("hidden"));
+document.getElementById("modeTest").addEventListener("click", () => { modeScreen.classList.add("hidden"); testScreen.classList.remove("hidden"); });
+document.getElementById("testBack").addEventListener("click", showMode);
+document.getElementById("modeBtn").addEventListener("click", () => {
+  let busy = false;
+  try { busy = active; } catch {}
+  if (busy) { updTxt.textContent = "Termina la serie, poi cambia modalità"; return; }
+  setBox.classList.add("hidden"); showMode();
+});
 updNow.addEventListener("click", () => {
   if (!updReg?.waiting) { updTxt.textContent = "Controllo…"; updReg?.update().catch(() => {}).finally(() => setTimeout(updUi, 1500)); return; }
   let busy = false;
@@ -50,7 +63,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "43";
+const BUILD = "44";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));

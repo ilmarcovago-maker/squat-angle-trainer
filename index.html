@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="43">
+  <meta name="app-build" content="44">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=44">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -56,6 +56,7 @@
         <div class="row">Posizione iPad <button id="setupBtn">Controlla</button></div>
         <div id="setupMsg" class="setup"></div>
         <div class="row">Area di analisi <button id="roiBtn" class="tog">Off</button></div>
+        <div class="row">Modalità <button id="modeBtn" class="tog">Cambia</button></div>
       </div>
 
       <div class="card2 athCard">
@@ -132,11 +133,22 @@
         <tbody id="anaList"></tbody></table></section>
     </div>
 
+    <div id="modeScreen">
+      <h1>Squat Angle Trainer</h1>
+      <div class="modeBtns"><button id="modeTest">TEST<small>Valutazione del salto</small></button><button id="modeTrain">ALLENAMENTO<small>Squat, ripetizioni e velocità</small></button></div>
+    </div>
+
+    <div id="testScreen" class="hidden">
+      <h1>TEST</h1>
+      <p>In costruzione</p>
+      <button id="testBack">Torna alla scelta</button>
+    </div>
+
     <div id="overlay">
       <button id="startBtn" disabled>Caricamento modello…</button>
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=43"></script>
+  <script type="module" src="app.js?v=44"></script>
 </body>
 </html>
