@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.3";
+const BUILD = "52.4";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1940,13 +1940,22 @@ taChartEl.addEventListener("click", e => {
   taStop(); taGo(Math.round(Math.max(0, Math.min(1, f)) * (a.rows.length - 1)));
 });
 // Trocantere (anca): spostamento verticale nel tempo, 0 = posizione all'inizio della spinta, + = in alto.
-// Retta di regressione della salita (inizio → punto più alto) e della discesa (punto più alto → fine ammortizzazione),
-// pendenza in m/s; pallini su stacco e atterraggio. Mostra solo il salto (inizio −0,15 s … fine ammort. +0,15 s). Tocco = vai al frame.
+// Retta di regressione della salita (inizio → punto più alto) e della discesa (punto più alto → atterraggio),
+// pendenza in m/s; pallini su stacco e atterraggio; X rossa = contromovimento prima della spinta (se ≥1 cm). Tocco = vai al frame.
 const taHipEl = document.getElementById("taHip");
-function taHipWin(a) {
-  const R = a.rows, e = a.ev, n = R.length, m = Math.round(0.15 * a.fps);
-  const i0 = e.ini ?? (e.stc != null ? e.stc - Math.round(0.4 * a.fps) : 0), i1 = e.amm ?? (e.att != null ? e.att + Math.round(0.3 * a.fps) : n - 1);
-  return [Math.max(0, i0 - m), Math.min(n - 1, i1 + m)];
+function taHipWin(a) { // finestra stretta: inizio −0,1 s … atterraggio +0,15 s
+  const R = a.rows, e = a.ev, n = R.length, f = s => Math.round(s * a.fps);
+  const i0 = e.ini ?? (e.stc != null ? e.stc - f(0.3) : 0), i1 = e.att != null ? e.att + f(0.15) : (e.amm ?? n - 1);
+  return [Math.max(0, i0 - f(0.1)), Math.min(n - 1, i1)];
+}
+function taCm(a) { // contromovimento (miotatico) nei 0,3 s prima dell'inizio: discesa massima dell'anca (cm) e calo del ginocchio (°)
+  const R = a.rows, i = a.ev.ini, s = a.cmPx; if (i == null || !s || R[i].hy == null) return null;
+  let cm = 0, deg = 0, at = i, kMax = null;
+  for (let j = Math.max(0, i - Math.round(0.3 * a.fps)); j <= i; j++) {
+    if (R[j].hy != null && (R[j].hy - R[i].hy) * s > cm) { cm = (R[j].hy - R[i].hy) * s; at = j; }
+    if (R[j].k != null) { kMax = kMax == null ? R[j].k : Math.max(kMax, R[j].k); deg = Math.max(deg, kMax - R[j].k); }
+  }
+  return { cm: Math.round(cm * 10) / 10, deg: Math.round(deg * 10) / 10, at };
 }
 function taFit(pts) { // retta ai minimi quadrati: y = q + p·x
   if (pts.length < 2) return null;
@@ -1962,8 +1971,9 @@ function taHip() {
   c.width = W * dpr; c.height = H * dpr;
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   g.font = "11px -apple-system, system-ui, sans-serif";
-  const R = a.rows, e = a.ev, s = a.cmPx;
-  const [w0, w1] = taHipWin(a), ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null;
+  const R = a.rows, e = a.ev, s = a.cmPx, cmv = taCm(a);
+  let [w0, w1] = taHipWin(a); if (cmv && cmv.cm >= 1) w0 = Math.max(0, Math.min(w0, cmv.at - 3));
+  const ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null;
   if (!s || ref == null) { g.fillStyle = "#8b8d94"; g.fillText("Trocantere: servono inizio o stacco", 12, 20); return; }
   const d = i => R[i]?.hy == null ? null : (ref - R[i].hy) * s; // cm
   const pts = []; for (let i = w0; i <= w1; i++) { const v = d(i); if (v != null) pts.push([i, v]); }
@@ -1990,7 +2000,11 @@ function taHip() {
     tr.push([col, `${nome} ${(f.p * a.fps / 100).toFixed(2).replace(".", ",")} m/s`]);
   };
   seg(e.ini ?? e.stc, pk[0], "#34c759", "Salita");
-  seg(pk[0], e.amm ?? e.att, "#ff9f0a", "Discesa");
+  seg(pk[0], e.att, "#ff9f0a", "Discesa");
+  if (cmv) {
+    tr.push([cmv.cm >= 1 ? "#ff453a" : "#8b8d94", `Contromovimento anca ${String(cmv.cm).replace(".", ",")} cm`]);
+    if (cmv.cm >= 1 && cmv.at >= w0) { const v = d(cmv.at); if (v != null) { g.strokeStyle = "#ff453a"; g.lineWidth = 2; const x = X(cmv.at), y = Y(v); g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); } }
+  }
   // stacco e atterraggio
   for (const [k, l] of [["stc", "Stacco"], ["att", "Atterraggio"]]) {
     const i = e[k], v = i == null ? null : d(i); if (v == null || i < w0 || i > w1) continue;
@@ -1999,7 +2013,7 @@ function taHip() {
   }
   if (taIdx >= w0 && taIdx <= w1) { g.strokeStyle = "rgba(255,59,48,.7)"; g.lineWidth = 1; g.beginPath(); g.moveTo(X(taIdx), T); g.lineTo(X(taIdx), H - B); g.stroke(); }
   g.textAlign = "left"; g.textBaseline = "top"; g.fillStyle = "#c9cad0"; g.fillText("Trocantere: spostamento verticale", L, 4);
-  let x = L + 200; for (const [col, txt] of tr) { g.fillStyle = col; g.fillText("- - " + txt, x, 4); x += g.measureText("- - " + txt).width + 16; }
+  let x = L + 200; for (const [col, txt] of tr) { const t2 = txt.startsWith("Contro") ? txt : "- - " + txt; g.fillStyle = col; g.fillText(t2, x, 4); x += g.measureText(t2).width + 16; }
   g.textBaseline = "bottom"; g.fillStyle = "#8b8d94"; g.fillText(`${R[w0].t.toFixed(2).replace(".", ",")} s`, L, H); g.textAlign = "right"; g.fillText(`${R[w1].t.toFixed(2).replace(".", ",")} s`, W - Rt, H);
 }
 taHipEl.addEventListener("click", e => {
