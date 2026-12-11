@@ -313,3 +313,5 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taSec { flex: none; background: #141518; border-radius: 12px; padding: 12px 14px; }
 .taSec h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #f2f2f7; }
 .taSec .taTab { margin-top: 0; }
+#ta3d { position: relative; overflow: hidden; }
+#ta3dCv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }

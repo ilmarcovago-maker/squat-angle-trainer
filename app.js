@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.7";
+const BUILD = "52.8";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1696,6 +1696,8 @@ async function taAnalyze(prova) {
   // Ogni riga = un frame vero del video (numero dal mediaTime): Safari a volte mostra un frame vecchio dopo il seek
   // (soprattutto in fondo al file) → si riprova in un altro punto dello stesso frame; se resta doppio il frame si salta (poi stimato).
   const fps = prova.video_fps > 0 ? prova.video_fps : 60, n = Math.max(1, Math.floor((taVid.duration - 0.02) * fps));
+  const C = TL_IDX[prova.lato || "SX"], O = TL_IDX[prova.lato === "DX" ? "SX" : "DX"], J5 = ["hip", "kn", "an", "he", "toe"];
+  const TA_W3 = [...J5.map(k => C[k]), ...J5.map(k => O[k])]; // anca, ginocchio, caviglia, tallone, punta: lato camera, poi l'altro
   const I = TL_IDX[prova.lato || "SX"], W = taVid.videoWidth, Hh = taVid.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 }));
   const busy = document.getElementById("taBusy"), seen = new Set();
   let doppi = 0;
@@ -1710,8 +1712,9 @@ async function taAnalyze(prova) {
     if (fi == null) { doppi++; continue; }
     seen.add(fi);
     taTs = Math.max(taTs + 1, performance.now());
-    const lm = landmarker.detectForVideo(taVid, taTs).landmarks?.[0];
+    const res = landmarker.detectForVideo(taVid, taTs), lm = res.landmarks?.[0], wl = res.worldLandmarks?.[0];
     const row = rows[fi];
+    if (wl) row.w = TA_W3.flatMap(j => [wl[j].x, wl[j].y, wl[j].z]); // gamba 3D (metri, origine tra le anche): lato camera poi l'altro
     if (lm) {
       const P = {}, ok = {};
       for (const k in I) { const p = lm[I[k]]; ok[k] = (p.visibility ?? 0) >= MIN_VIS; P[k] = [p.x * W, p.y * Hh]; }
@@ -1729,7 +1732,7 @@ async function taAnalyze(prova) {
   taClean(ana, prova.tibia_cm);
   return ana;
 }
-const TA_V = 2; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
+const TA_V = 3; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
 function taHampel(x, w, floor) { // valore lontano dalla mediana dei vicini (±w frame) → null
   const out = x.slice();
   for (let i = 0; i < x.length; i++) {
@@ -1774,6 +1777,11 @@ function taClean(ana, tibiaCm) {
     x.forEach((v, i) => { if (v != null && h[i] == null) mod[i] = true; });
     out[k] = k === "ty" ? x : taSmooth(x);
   });
+  // gamba 3D: stessa pulizia su ognuna delle 30 coordinate (Hampel con soglia 2 cm, buchi, lisciatura)
+  if (R.some(r => r.w)) {
+    const W3 = Array.from({ length: 30 }, (_, c) => taSmooth(taFill(taHampel(R.map((r, i) => bad[i] || !r.w ? null : r.w[c]), 3, 0.02), gap)));
+    R.forEach((r, i) => { const v = W3.map(x => x[i]); r.w = v.some(z => z == null) ? null : v.map(z => Math.round(z * 1000) / 1000); });
+  }
   R.forEach((r, i) => {
     TA_KEYS.forEach(k => { const v = out[k][i]; r[k] = v == null ? null : Math.round(v * 10) / 10; });
     r.fy = r.ty; r.sh = L[2][i] == null ? null : Math.round(L[2][i] * 10) / 10;
@@ -1903,7 +1911,92 @@ function taDraw() {
   const f = v => v == null ? "--" : Math.round(v) + "°";
   document.getElementById("taTime").textContent = `frame ${taIdx + 1}/${taCur.ana.rows.length} · ${R.t.toFixed(3).replace(".", ",")} s · gin ${f(R.k)} · anca ${f(R.h)} · cav ${f(R.a)} · tronco ${f(R.tr)}${R.x ? " · stimato (punti non affidabili)" : ""}${ev ? " · " + ev[1].toUpperCase() : ""}`;
   taSlider.value = taIdx;
-  taRenderEv(); taChart(); taHip();
+  taRenderEv(); taChart(); taHip(); ta3dDraw();
+}
+// Gamba 3D frame per frame dai punti 3D del modello (worldLandmarks: metri, origine tra le anche, y in basso).
+// Con una sola camera di lato la profondità è STIMATA dal modello. Il salto (spostamento verticale) viene dall'anca 2D in cm.
+// Trascina = ruota; doppio tocco = torna alla vista iniziale.
+const ta3 = { yaw: -0.6, pitch: 0.2, el: null, cv: null };
+function ta3dDraw() {
+  const box = document.getElementById("ta3d"), a = taCur?.ana; if (!box || !a) return;
+  if (!ta3.cv) {
+    box.innerHTML = '<canvas id="ta3dCv"></canvas>'; ta3.cv = box.firstChild;
+    let drag = null;
+    ta3.cv.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY, ta3.yaw, ta3.pitch]; ta3.cv.setPointerCapture(e.pointerId); });
+    ta3.cv.addEventListener("pointermove", e => { if (!drag) return; ta3.yaw = drag[2] + (e.clientX - drag[0]) * 0.01; ta3.pitch = Math.max(-0.2, Math.min(1.3, drag[3] + (e.clientY - drag[1]) * 0.01)); ta3dDraw(); });
+    ta3.cv.addEventListener("pointerup", () => drag = null); ta3.cv.addEventListener("pointercancel", () => drag = null);
+    ta3.cv.addEventListener("dblclick", () => { ta3.yaw = -0.6; ta3.pitch = 0.2; ta3dDraw(); });
+  }
+  const c = ta3.cv, dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = box.clientHeight;
+  if (!W || !H) return;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Gamba 3D", 14, 12);
+  const R = a.rows, n = R.length;
+  if (!R.some(r => r.w)) { font(12); g.fillStyle = "#8b8d94"; g.textAlign = "center"; g.fillText("Punti 3D non disponibili per questa prova", W / 2, H / 2); return; }
+  // spostamento del corpo: anca 2D (px video) → metri con la scala della tibia
+  const m = (a.cmPx || 0.3) / 100, i0 = R.findIndex(r => r.w && r.hy != null && r.p?.[1]);
+  const ref = R[Math.max(0, i0)], hy0 = ref.hy, hx0 = ref.p?.[1]?.[0] ?? 0;
+  // stessa scala del video: la tibia 3D del modello viene portata alla tibia misurata dell'atleta
+  const wTib = taMed(R.filter(r => r.w).map(r => Math.hypot(r.w[3] - r.w[6], r.w[4] - r.w[7], r.w[5] - r.w[8])));
+  const ks = taCur.tibia_cm && wTib ? taCur.tibia_cm / 100 / wTib : 1;
+  const pose = r => {
+    if (!r?.w) return null;
+    const dy = r.hy != null ? (r.hy - hy0) * m : 0, dx = r.p?.[1] ? (r.p[1][0] - hx0) * m : 0;
+    return Array.from({ length: 10 }, (_, j) => [r.w[3 * j] * ks + dx, r.w[3 * j + 1] * ks + dy, r.w[3 * j + 2] * ks]);
+  };
+  // suolo = punto più basso dei piedi nei primi 0,3 s; centro inquadratura = metà gamba all'inizio (fisso)
+  const P0 = R.slice(Math.max(0, i0), Math.max(0, i0) + Math.round(0.3 * a.fps)).map(pose).filter(Boolean);
+  const floorY = taMed(P0.map(P => Math.max(P[3][1], P[4][1], P[8][1], P[9][1]))) ?? 0.9;
+  const cx0 = taMed(P0.map(P => (P[0][0] + P[3][0]) / 2)) ?? 0, cz0 = taMed(P0.map(P => P[0][2])) ?? 0;
+  // inquadratura fissa che contiene tutto il salto: dall'anca più alta al suolo
+  let top = floorY - 0.9; for (const r of R) { const Pq = pose(r); if (Pq) top = Math.min(top, Pq[0][1], Pq[5][1]); }
+  const span = floorY - top + 0.25, cy0 = (floorY + top) / 2;
+  const cy = Math.cos(ta3.yaw), sy = Math.sin(ta3.yaw), cp = Math.cos(ta3.pitch), sp = Math.sin(ta3.pitch), D = 3.2, f = (H - 70) * D / span;
+  const proj = ([x, y, z]) => {
+    x -= cx0; y -= cy0; z -= cz0;
+    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+    const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+    const k = f / (D + z2); return [W / 2 + x1 * k, H * 0.5 + 4 + y2 * k, z2];
+  };
+  // pavimento: griglia tratteggiata leggera
+  g.lineWidth = 1; g.strokeStyle = "rgba(255,255,255,.07)"; g.setLineDash([2, 4]);
+  for (let t = -0.6; t <= 0.61; t += 0.2) {
+    let A = proj([cx0 + t, floorY, cz0 - 0.6]), B = proj([cx0 + t, floorY, cz0 + 0.6]); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke();
+    A = proj([cx0 - 0.6, floorY, cz0 + t]); B = proj([cx0 + 0.6, floorY, cz0 + t]); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke();
+  }
+  g.setLineDash([]);
+  const P = pose(R[taIdx]) || pose(R[R.findLastIndex((r, i) => i < taIdx && r.w)]);
+  if (!P) return;
+  // ombra a terra (si stringe quando il piede si alza)
+  const feet = [P[3], P[4], P[8], P[9]], lift = Math.max(0, floorY - Math.max(...feet.map(q => q[1])));
+  const sc = proj([(P[3][0] + P[4][0]) / 2, floorY, (P[3][2] + P[4][2] + P[8][2] + P[9][2]) / 4]);
+  g.fillStyle = `rgba(0,0,0,${Math.max(0.15, 0.45 - lift)})`; g.beginPath(); g.ellipse(sc[0], sc[1], Math.max(14, 40 - lift * 60), Math.max(4, 10 - lift * 15), 0, 0, 2 * Math.PI); g.fill();
+  const Q = P.map(proj);
+  const seg = (i, j, col, w, glow) => { g.strokeStyle = col; g.lineWidth = w; g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 10 : 0; g.beginPath(); g.moveTo(Q[i][0], Q[i][1]); g.lineTo(Q[j][0], Q[j][1]); g.stroke(); g.shadowBlur = 0; };
+  g.lineCap = g.lineJoin = "round";
+  const legO = () => { for (const [i, j] of [[5, 6], [6, 7], [7, 8], [8, 9], [7, 9]]) seg(i, j, "rgba(160,163,172,.45)", 6); };
+  const legC = () => { seg(0, 1, "#0a84ff", 11, "#0a84ff90"); seg(1, 2, "#64d2ff", 9, "#64d2ff80"); seg(2, 3, "#e5e5ea", 6); seg(3, 4, "#e5e5ea", 6); seg(2, 4, "#e5e5ea", 5); };
+  const otherBehind = (Q[5][2] + Q[6][2]) / 2 > (Q[0][2] + Q[1][2]) / 2;
+  if (otherBehind) legO();
+  seg(0, 5, "rgba(255,255,255,.35)", 5); // bacino
+  legC();
+  if (!otherBehind) legO();
+  for (const i of [0, 1, 2]) { g.fillStyle = "#fff"; g.beginPath(); g.arc(Q[i][0], Q[i][1], 5.5, 0, 2 * Math.PI); g.fill(); }
+  // pillole angoli accanto alle articolazioni
+  const r = R[taIdx], pill = (q, txt, col) => {
+    font(11, 600); const tw = g.measureText(txt).width + 14, x = Math.min(W - tw - 6, q[0] + 12), y = q[1] - 9;
+    g.fillStyle = "rgba(20,21,24,.85)"; g.beginPath(); g.roundRect(x, y, tw, 18, 9); g.fill();
+    g.fillStyle = col; g.beginPath(); g.arc(x + 7, y + 9, 3, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(txt, x + 13, y + 9.5);
+  };
+  if (r.k != null) pill(Q[1], `gin ${Math.round(r.k)}°`, "#ffd60a");
+  if (r.a != null) pill(Q[2], `cav ${Math.round(r.a)}°`, "#64d2ff");
+  const g0 = taMed(R.slice(0, Math.round(0.5 * a.fps)).map(q => q.ty)), up = r.ty != null && g0 != null ? (g0 - r.ty) * (a.cmPx || 0.3) : null;
+  if (up != null && up >= 2.5) pill(sc, `punta su ${Math.round(up)} cm`, "#ff375f");
+  font(10); g.fillStyle = "#6e7079"; g.textAlign = "left"; g.textBaseline = "bottom";
+  g.fillText("Trascina = ruota · doppio tocco = vista iniziale · profondità stimata", 14, H - 10);
 }
 // Grafico ginocchio e caviglia frame per frame (stile del trocantere): tratteggi = eventi, linea bianca e pallini = frame mostrato. Tocco = vai a quel frame.
 const taChartEl = document.getElementById("taChart");
