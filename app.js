@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.6";
+const BUILD = "52.7";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1667,7 +1667,7 @@ function lvMotion(e) {
 const TA_EV = [["ini", "Inizio"], ["stc", "Stacco"], ["att", "Atterraggio"], ["amm", "Fine ammort."]];
 const taOv = document.getElementById("taOv"), taCanvas = document.getElementById("taCanvas"), taCtx = taCanvas.getContext("2d");
 const taSlider = document.getElementById("taSlider");
-let taOpen = false, taCur = null, taIdx = 0, taSel = "stc", taVid = null, taUrl = null, taTs = 0, taPlayT = null;
+let taOpen = false, taCur = null, taIdx = 0, taSel = "stc", taVid = null, taUrl = null, taTs = 0;
 
 function taSameDay(iso) { return new Date(iso).toDateString() === new Date().toDateString(); }
 function taMed(a) { const b = a.filter(v => v != null).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; }
@@ -1683,7 +1683,8 @@ function taSeek(v, t) { // → tempo vero del frame mostrato (mediaTime), null s
 }
 async function taVideo(prova) {
   if (taUrl) URL.revokeObjectURL(taUrl);
-  if (!taVid) { taVid = document.createElement("video"); taVid.muted = true; taVid.playsInline = true; taVid.className = "taVid"; document.body.appendChild(taVid); }
+  if (!taVid) { taVid = document.createElement("video"); taVid.muted = true; taVid.playsInline = true; taVid.className = "taVid"; document.body.appendChild(taVid);
+    taVid.addEventListener("ended", () => { taPlaying = false; document.getElementById("taPlay").textContent = "Play"; }); }
   taUrl = URL.createObjectURL(prova.video); taVid.src = taUrl;
   await new Promise((r, j) => { taVid.onloadeddata = r; taVid.onerror = () => j(new Error("video non leggibile")); });
   if (!Number.isFinite(taVid.duration)) { // webm di MediaRecorder: durata sconosciuta finché non si va in fondo
@@ -1863,9 +1864,14 @@ async function taLoad(id) {
   const list = await taRenderList(id), prova = list.find(p => p.client_id === id);
   if (!prova) return;
   taCur = prova;
-  document.getElementById("taTitle").textContent = `${prova.atleta} · ${prova.tipo === "CMJ" ? "CMJ" : "SJ " + prova.ang_obiettivo + "°"} · ${prova.valida ? "valida" : "NON valida" + (prova.motivo ? " (" + prova.motivo + ")" : "")}`;
+  document.getElementById("taTitle").textContent = "Report salto";
+  const dt = new Date(prova.ts), esc = v => String(v ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +
+    `<span class="pill ${prova.valida ? "ok" : "ko"}">${prova.valida ? "Valida" : "Non valida"}</span>` +
+    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>tibia ${prova.tibia_cm ?? "--"} cm · arto ${prova.arto_cm ?? "--"} cm${!prova.valida && prova.motivo ? "<br>" + esc(prova.motivo) : ""}</div>`;
+  for (const id of ["taRes", "taTabBox", "taEv"]) document.getElementById(id)._h = null;
   const busy = document.getElementById("taBusy");
-  document.getElementById("taRes").innerHTML = ""; document.getElementById("taEv").innerHTML = "";
+  for (const id of ["taRes", "taTabBox", "taEv"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
   if (!prova.video) { busy.textContent = "Questa prova non ha il video"; busy.classList.remove("hidden"); return; }
   busy.textContent = "Apro il video…"; busy.classList.remove("hidden");
   try {
@@ -2095,16 +2101,22 @@ async function taGo(i) {
 }
 function taRenderEv() {
   const a = taCur.ana, R = a.rows, box = document.getElementById("taEv");
-  box.innerHTML = TA_EV.map(([k, l]) => {
+  const evh = TA_EV.map(([k, l]) => {
     const i = a.ev[k], man = a.auto && a.auto[k] !== i;
     return `<button data-k="${k}" class="${k === taSel ? "on" : ""}">${l}<small>${i == null ? "non trovato" : R[i].t.toFixed(3).replace(".", ",") + " s" + (man ? " · a mano" : "")}</small></button>`;
   }).join("") + `<button id="taMove" class="move">Sposta "${TA_EV.find(e => e[0] === taSel)[1]}" qui</button>`;
-  const r = a.res, f = v => v == null ? "--" : String(v).replace(".", ",");
+  if (box._h !== evh) { box.innerHTML = evh; box._h = evh; }
+  const r = a.res;
   const ang = (i, key) => i == null || R[i][key] == null ? "--" : Math.round(R[i][key]) + "°";
-  document.getElementById("taRes").innerHTML =
-    (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi"><div><b>${f(r.altezza_cm)}</b><span>Altezza cm (volo)</span></div><div><b>${f(r.volo_ms)}</b><span>Volo ms</span></div><div><b>${f(r.spinta_ms)}</b><span>Spinta ms</span></div><div><b>${f(r.ammort_ms)}</b><span>Ammortizz. ms</span></div><div><b>${r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"}</b><span>Ginocchio min</span></div></div>` +
-    `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th></tr>` +
-    TA_EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td></tr>`).join("") + `</table>`;
+  const u = (v, unit) => v == null ? "--" : `${String(v).replace(".", ",")}<small>${unit}</small>`;
+  const kpi = [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Spinta", u(r.spinta_ms, "ms")],
+    ["#ff9f0a", "Ammortizzazione", u(r.ammort_ms, "ms")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]];
+  const html = (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi">${kpi.map(([c, l, v]) => `<div style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
+  const tab = `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th><th>Tempo</th></tr>` +
+    TA_EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
+  const rb = document.getElementById("taRes"), tb = document.getElementById("taTabBox");
+  if (rb._h !== html) { rb.innerHTML = html; rb._h = html; } // niente ridisegno se non cambia (il play chiama ogni frame)
+  if (tb._h !== tab) { tb.innerHTML = tab; tb._h = tab; }
 }
 document.getElementById("taEv").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !taCur?.ana) return;
@@ -2115,15 +2127,36 @@ document.getElementById("taEv").addEventListener("click", async e => {
   taSel = b.dataset.k; const i = taCur.ana.ev[taSel];
   if (i != null) await taGo(i); else taRenderEv();
 });
-function taStop() { if (taPlayT) { clearTimeout(taPlayT); taPlayT = null; document.getElementById("taPlay").textContent = "Play"; } }
+// Play vero del video (1×, ½×, ¼×): il frame mostrato arriva dal video (mediaTime) e muove grafici, cursori e (52.8) la gamba 3D.
+let taPlaying = false, taRate = 1;
+function taStop(align) {
+  if (!taPlaying) return;
+  taPlaying = false; taVid?.pause(); document.getElementById("taPlay").textContent = "Play";
+  if (align && taCur?.ana) taGo(taIdx); // riallinea il frame mostrato con l'indice
+}
+async function taPlayStart() {
+  const a = taCur?.ana; if (!a || !taVid) return;
+  if (taIdx >= a.rows.length - 2) await taGo(0);
+  taPlaying = true; document.getElementById("taPlay").textContent = "Pausa";
+  taVid.playbackRate = taRate;
+  const n = a.rows.length, show = mt => { if (!taPlaying || taCur?.ana !== a) return false; taIdx = Math.max(0, Math.min(n - 1, Math.round(mt * a.fps - 0.5))); taDraw(); return true; };
+  if ("requestVideoFrameCallback" in taVid) {
+    const tick = (_, m) => { if (show(m.mediaTime) && !taVid.ended) taVid.requestVideoFrameCallback(tick); };
+    taVid.requestVideoFrameCallback(tick);
+  } else {
+    const raf = () => { if (show(taVid.currentTime) && !taVid.ended) requestAnimationFrame(raf); };
+    requestAnimationFrame(raf);
+  }
+  try { await taVid.play(); } catch (e) { taPlaying = false; document.getElementById("taPlay").textContent = "Play"; }
+}
 document.getElementById("taPrev").addEventListener("click", () => { taStop(); taGo(taIdx - 1); });
 document.getElementById("taNext").addEventListener("click", () => { taStop(); taGo(taIdx + 1); });
 taSlider.addEventListener("input", () => { taStop(); taGo(Number(taSlider.value)); });
-document.getElementById("taPlay").addEventListener("click", () => { // rallentatore: un frame alla volta
-  if (taPlayT) return taStop();
-  document.getElementById("taPlay").textContent = "Pausa";
-  const step = async () => { if (!taCur?.ana || taIdx >= taCur.ana.rows.length - 1) return taStop(); await taGo(taIdx + 1); if (taPlayT) taPlayT = setTimeout(step, 60); };
-  taPlayT = setTimeout(step, 0);
+document.getElementById("taPlay").addEventListener("click", () => taPlaying ? taStop(true) : taPlayStart());
+document.querySelector(".taSpd").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  taRate = Number(b.dataset.r); if (taVid) taVid.playbackRate = taRate;
+  document.querySelectorAll(".taSpd button").forEach(x => x.classList.toggle("on", x === b));
 });
 document.getElementById("tlProve").addEventListener("click", async () => {
   if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
