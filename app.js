@@ -63,7 +63,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "44";
+const BUILD = "45";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -573,13 +573,14 @@ async function bodyFromMv(id) {
 }
 function renderGrid(list) {
   athGrid.innerHTML = "";
-  const sorted = [...list].sort((a, b) => (a.cognome || "").localeCompare(b.cognome || "", "it"));
+  const extra = loadExtra().filter(x => !list.some(g => g.id === x.id)); // atleti di prova: non sono nella rosa MV
+  const sorted = [...list, ...extra].sort((a, b) => (a.cognome || "").localeCompare(b.cognome || "", "it"));
   for (const g of sorted) {
     const b = document.createElement("button");
     b.className = "tile" + (athlete?.id === g.id ? " sel" : "");
     const f = fotoUrl(g.foto);
     b.innerHTML = (f ? `<img src="${esc(f)}" alt="">` : `<div class="noimg">${esc((g.cognome || "?")[0])}</div>`) +
-      `<span>${esc(g.cognome || g.nickname || "")}</span>`;
+      `<span>${esc(g.cognome || g.nickname || "")}</span>` + (g.prova ? `<small class="prova">prova</small>` : "");
     b.addEventListener("click", () => athMode === "analisi" ? openAnalysis(g) : selectAthlete(g));
     athGrid.appendChild(b);
   }
@@ -588,6 +589,41 @@ function showLogin(msg) {
   mvLogin.classList.remove("hidden");
   athMsg.textContent = msg || "Accedi con le credenziali di MV Performance";
 }
+// ---------- Atleti di prova: creati in MV (POST /giocatori), senza contratto quindi fuori dalla rosa ----------
+// L'iPad li ricorda in sat_extra_athletes e li aggiunge al mosaico.
+const EXTRA_KEY = "sat_extra_athletes";
+const athNew = document.getElementById("athNew");
+function loadExtra() { try { return JSON.parse(localStorage.getItem(EXTRA_KEY)) || []; } catch { return []; } }
+document.getElementById("athAdd").addEventListener("click", () => {
+  if (!localStorage.getItem(TOKEN_KEY)) { showLogin("Per creare un atleta di prova accedi a MV"); return; }
+  athNew.classList.toggle("hidden"); athMsg.textContent = "";
+  if (!athNew.classList.contains("hidden")) document.getElementById("newCog").focus();
+});
+document.getElementById("newCancel").addEventListener("click", () => athNew.classList.add("hidden"));
+document.getElementById("newSave").addEventListener("click", async () => {
+  const cognome = document.getElementById("newCog").value.trim(), nome = document.getElementById("newNome").value.trim();
+  if (!cognome) { athMsg.textContent = "Scrivi almeno il cognome"; return; }
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) { showLogin("Per creare un atleta di prova accedi a MV"); return; }
+  athMsg.textContent = "Creo l'atleta in MV…";
+  try {
+    const r = await fetch(MV_API + "/giocatori", { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ nickname: ("PROVA " + cognome).toUpperCase(), cognome, nome: nome || null,
+                             note: "Atleta di prova (Squat Angle Trainer)" }) });
+    if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); showLogin("Accesso scaduto, rientra"); return; }
+    if (r.status === 403) { athMsg.textContent = "Il tuo utente MV non può creare atleti (serve il permesso Anagrafica)"; return; }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const { id } = await r.json();
+    const g = { id, cognome, nome, nickname: ("PROVA " + cognome).toUpperCase(), foto: null, prova: true };
+    localStorage.setItem(EXTRA_KEY, JSON.stringify([...loadExtra(), g]));
+    document.getElementById("newCog").value = ""; document.getElementById("newNome").value = "";
+    athNew.classList.add("hidden");
+    athMsg.textContent = `Creato in MV: ${cognome}`;
+    let roster = []; try { roster = JSON.parse(localStorage.getItem(ROSTER_KEY)) || []; } catch {}
+    renderGrid(roster);
+  } catch (e) { athMsg.textContent = "Atleta non creato (" + e.message + ")"; }
+});
 async function loadRoster(force) {
   const cached = (() => { try { return JSON.parse(localStorage.getItem(ROSTER_KEY)) || []; } catch { return []; } })();
   if (cached.length) renderGrid(cached);

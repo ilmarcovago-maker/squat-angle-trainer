@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="44">
+  <meta name="app-build" content="45">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=44">
+  <link rel="stylesheet" href="style.css?v=45">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -94,6 +94,7 @@
     <div id="athOverlay" class="hidden">
       <div class="athHd">
         <h2 id="athTitle">Scegli l'atleta</h2>
+        <button id="athAdd">+ Atleta di prova</button>
         <button id="athReload">Aggiorna rosa</button>
         <button id="athClose">Chiudi</button>
       </div>
@@ -101,6 +102,12 @@
         <input id="mvUser" type="text" autocomplete="username" autocapitalize="none" placeholder="Utente MV">
         <input id="mvPass" type="password" autocomplete="current-password" placeholder="Password">
         <button id="mvLoginBtn">Accedi</button>
+      </div>
+      <div id="athNew" class="hidden">
+        <input id="newCog" type="text" autocomplete="off" placeholder="Cognome">
+        <input id="newNome" type="text" autocomplete="off" placeholder="Nome">
+        <button id="newSave">Crea in MV</button>
+        <button id="newCancel">Annulla</button>
       </div>
       <p id="athMsg"></p>
       <div id="athGrid"></div>
@@ -149,6 +156,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=44"></script>
+  <script type="module" src="app.js?v=45"></script>
 </body>
 </html>
