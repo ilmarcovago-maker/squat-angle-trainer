@@ -34,6 +34,15 @@ document.getElementById("modeBtn").addEventListener("click", () => {
   if (busy) { updTxt.textContent = "Termina la serie, poi cambia modalità"; return; }
   setBox.classList.add("hidden"); showMode();
 });
+// Aggiornamento anche nella schermata iniziale: copia testo e stato di quello delle Impostazioni
+const modeUpdTxt = document.getElementById("modeUpdTxt"), modeUpdBtn = document.getElementById("modeUpdBtn");
+function modeUpdSync() {
+  modeUpdTxt.textContent = updTxt.textContent; modeUpdBtn.textContent = updNow.textContent;
+  modeUpdBtn.disabled = updNow.disabled; modeUpdBtn.classList.toggle("ready", updNow.classList.contains("ready"));
+}
+new MutationObserver(modeUpdSync).observe(updTxt, { childList: true, characterData: true, subtree: true });
+new MutationObserver(modeUpdSync).observe(updNow, { childList: true, attributes: true });
+modeUpdBtn.addEventListener("click", () => updNow.click());
 updNow.addEventListener("click", () => {
   if (!updReg?.waiting) { updTxt.textContent = "Controllo…"; updReg?.update().catch(() => {}).finally(() => setTimeout(updUi, 1500)); return; }
   let busy = false;
@@ -63,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "45";
+const BUILD = "46";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
