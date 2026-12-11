@@ -268,7 +268,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taVid { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 #taOv { position: fixed; inset: 0; z-index: 58; background: #0c0d0f; color: #f2f2f4; display: flex; flex-direction: column; padding: calc(10px + env(safe-area-inset-top, 0)) 14px calc(10px + env(safe-area-inset-bottom, 0)); gap: 10px; }
 .taTop { display: flex; align-items: center; gap: 12px; } .taTop b { flex: 1; font-size: 18px; }
-#taExp, #taClose { font-size: 16px; font-weight: 600; padding: 10px 22px; border: 1px solid rgba(255,255,255,.15); border-radius: 999px; background: #1a1b1f; color: #fff; }
+#taPdf, #taExp, #taClose { font-size: 16px; font-weight: 600; padding: 10px 22px; border: 1px solid rgba(255,255,255,.15); border-radius: 999px; background: #1a1b1f; color: #fff; }
 .taMain { flex: 1; min-height: 0; display: flex; gap: 12px; }
 #taList { width: 190px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .taItem { display: flex; gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: #1a1b1f; color: #f2f2f4; font-size: 15px; font-family: inherit; }

@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.8";
+const BUILD = "52.9";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1917,9 +1917,9 @@ function taDraw() {
 // Con una sola camera di lato la profondità è STIMATA dal modello. Il salto (spostamento verticale) viene dall'anca 2D in cm.
 // Trascina = ruota; doppio tocco = torna alla vista iniziale.
 const ta3 = { yaw: -0.6, pitch: 0.2, el: null, cv: null };
-function ta3dDraw() {
+function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF) invece che nel riquadro
   const box = document.getElementById("ta3d"), a = taCur?.ana; if (!box || !a) return;
-  if (!ta3.cv) {
+  if (!out && !ta3.cv) {
     box.innerHTML = '<canvas id="ta3dCv"></canvas>'; ta3.cv = box.firstChild;
     let drag = null;
     ta3.cv.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY, ta3.yaw, ta3.pitch]; ta3.cv.setPointerCapture(e.pointerId); });
@@ -1927,12 +1927,12 @@ function ta3dDraw() {
     ta3.cv.addEventListener("pointerup", () => drag = null); ta3.cv.addEventListener("pointercancel", () => drag = null);
     ta3.cv.addEventListener("dblclick", () => { ta3.yaw = -0.6; ta3.pitch = 0.2; ta3dDraw(); });
   }
-  const c = ta3.cv, dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = box.clientHeight;
+  const c = out ? out.c : ta3.cv, dpr = out ? out.k : window.devicePixelRatio || 1, W = out ? out.W : box.clientWidth, H = out ? out.H : box.clientHeight;
   if (!W || !H) return;
   if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = W * dpr; c.height = H * dpr; }
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
-  font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Gamba 3D", 14, 12);
+  if (!out) { font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Gamba 3D", 14, 12); }
   const R = a.rows, n = R.length;
   if (!R.some(r => r.w)) { font(12); g.fillStyle = "#8b8d94"; g.textAlign = "center"; g.fillText("Punti 3D non disponibili per questa prova", W / 2, H / 2); return; }
   // spostamento del corpo: anca 2D (px video) → metri con la scala della tibia
@@ -1994,7 +1994,8 @@ function ta3dDraw() {
   if (r.k != null) pill(Q[1], `gin ${Math.round(r.k)}°`, "#ffd60a");
   if (r.a != null) pill(Q[2], `cav ${Math.round(r.a)}°`, "#64d2ff");
   const g0 = taMed(R.slice(0, Math.round(0.5 * a.fps)).map(q => q.ty)), up = r.ty != null && g0 != null ? (g0 - r.ty) * (a.cmPx || 0.3) : null;
-  if (up != null && up >= 2.5) pill(sc, `punta su ${Math.round(up)} cm`, "#ff375f");
+  if (up != null && up >= 2.5) pill([sc[0], sc[1] + 18], `punta su ${Math.round(up)} cm`, "#ff375f");
+  if (out) return;
   font(10); g.fillStyle = "#6e7079"; g.textAlign = "left"; g.textBaseline = "bottom";
   g.fillText("Trascina = ruota · doppio tocco = vista iniziale · profondità stimata", 14, H - 10);
 }
@@ -2280,6 +2281,146 @@ document.getElementById("taExp").addEventListener("click", async () => {
     const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+});
+// ---------- 52.9 PDF del report (A4, 2 pagine, disegnato su canvas e messo in un PDF scritto a mano: niente librerie, funziona offline) ----------
+function pdfBuild(pages) { // pages: [{jpg: Uint8Array, w, h}] → Blob PDF (un'immagine JPEG a pagina intera A4)
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0; const put = x => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const PW = 595.28, PH = 841.89, n = pages.length, obj = (id, body) => { offs[id] = len; put(`${id} 0 obj\n`); body(); put("\nendobj\n"); };
+  put("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  obj(1, () => put("<< /Type /Catalog /Pages 2 0 R >>"));
+  obj(2, () => put(`<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${3 + 3 * i} 0 R`).join(" ")}] >>`));
+  pages.forEach((p, i) => {
+    const pid = 3 + 3 * i, cid = pid + 1, iid = pid + 2, cs = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+    obj(pid, () => put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`));
+    obj(cid, () => put(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(iid, () => { put(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.length} >>\nstream\n`); put(p.jpg); put("\nendstream"); });
+  });
+  const xref = len, tot = 3 + 3 * n;
+  put(`xref\n0 ${tot}\n0000000000 65535 f \n` + offs.slice(1).map(o => String(o).padStart(10, "0") + " 00000 n \n").join(""));
+  put(`trailer\n<< /Size ${tot} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+async function taPdf() {
+  const p = taCur, a = p?.ana; if (!a?.res || !taVid) return;
+  taStop(); const keep = taIdx, R = a.rows, ev = a.ev, r = a.res;
+  const PW = 1240, PH = 1754, M = 60, FONT = "-apple-system, system-ui, sans-serif";
+  const page = () => { const c = document.createElement("canvas"); c.width = PW; c.height = PH; const g = c.getContext("2d"); g.fillStyle = "#0f1013"; g.fillRect(0, 0, PW, PH); return [c, g]; };
+  const font = (g, px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  const txt = (g, s, x, y, px, col = "#f2f2f7", w = 500, al = "left") => { font(g, px, w); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; g.fillText(s, x, y); };
+  const card = (g, x, y, w, h) => { g.fillStyle = "#18191d"; g.beginPath(); g.roundRect(x, y, w, h, 18); g.fill(); g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1.5; g.stroke(); };
+  const fit = (g, src, x, y, w, h) => { const k = Math.min(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k; g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); };
+  const dt = new Date(p.ts), tS = i => i == null ? "--" : R[i].t.toFixed(3).replace(".", ",") + " s", deg = (i, k) => i == null || R[i][k] == null ? "--" : Math.round(R[i][k]) + "°";
+  const tipo = p.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + p.ang_obiettivo + "°";
+  const head = (g, n) => {
+    g.fillStyle = "#c8102e"; g.fillRect(0, 0, PW, 8);
+    txt(g, "AC MONZA · PERFORMANCE · SQUAT ANGLE TRAINER", M, 58, 17, "#8b8d94", 600);
+    txt(g, `${n} / 2`, PW - M, 58, 17, "#8b8d94", 600, "right");
+  };
+  // fotogrammi della sequenza: inizio, stacco, picco del volo, atterraggio, fine ammortizzazione
+  const peak = ev.stc != null && ev.att != null ? Math.round((ev.stc + ev.att) / 2) : null;
+  const seq = [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
+  const shots = [], slotW = (PW - 2 * M - 4 * 16) / 5, vh = 360;
+  for (const [l, i] of seq) {
+    await taGo(i);
+    const v = document.createElement("canvas"); v.width = taCanvas.width; v.height = taCanvas.height; v.getContext("2d").drawImage(taCanvas, 0, 0);
+    const d3 = document.createElement("canvas"); ta3dDraw({ c: d3, W: slotW / 1.4, H: 300 / 1.4, k: 2.8 }); // gamba 3D disegnata apposta per lo spazio del PDF
+    shots.push({ l, i, v, d3 });
+  }
+  // ritaglio uguale per tutti i fotogrammi: atleta (spalla→punta) di tutta la sequenza, con margine
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+  for (const s of shots) for (const q of R[s.i].p || []) if (q) { bx0 = Math.min(bx0, q[0]); bx1 = Math.max(bx1, q[0]); by0 = Math.min(by0, q[1]); by1 = Math.max(by1, q[1]); }
+  const VW = taCanvas.width, VH = taCanvas.height;
+  if (bx1 < bx0) { bx0 = 0; by0 = 0; bx1 = VW; by1 = VH; }
+  const pad = (by1 - by0) * 0.25; bx0 -= pad; bx1 += pad; by0 -= pad * 1.2; by1 += pad * 0.6;
+  const ar = slotW / vh; // stesso rapporto dello spazio
+  let cw = bx1 - bx0, ch = by1 - by0; if (cw / ch > ar) ch = cw / ar; else cw = ch * ar;
+  const ccx = (bx0 + bx1) / 2, ccy = (by0 + by1) / 2, cx = Math.max(0, Math.min(VW - cw, ccx - cw / 2)), cy = Math.max(0, Math.min(VH - ch, ccy - ch / 2));
+  // grafici con il cursore sullo stacco
+  await taGo(ev.stc ?? keep);
+  const grab = el => { const c = document.createElement("canvas"); c.width = el.width; c.height = el.height; c.getContext("2d").drawImage(el, 0, 0); return c; };
+  const chA = grab(taChartEl), chH = grab(document.getElementById("taHip"));
+  await taGo(keep);
+
+  // ---- pagina 1
+  const [c1, g1] = page(); head(g1, 1);
+  txt(g1, "REPORT SALTO", M, 120, 22, "#ff375f", 700);
+  txt(g1, p.atleta || "Atleta", M, 182, 54, "#fff", 800);
+  txt(g1, `${tipo} · lato ${p.lato === "DX" ? "destro" : "sinistro"}`, M, 222, 22, "#c9cad0");
+  txt(g1, `${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`, PW - M, 140, 20, "#c9cad0", 500, "right");
+  txt(g1, `tibia ${p.tibia_cm ?? "--"} cm · arto ${p.arto_cm ?? "--"} cm`, PW - M, 170, 18, "#8b8d94", 500, "right");
+  { const s = p.valida ? "Valida" : "Non valida"; font(g1, 18, 700); const w = g1.measureText(s).width + 36;
+    g1.fillStyle = p.valida ? "rgba(48,209,88,.16)" : "rgba(255,69,58,.18)"; g1.beginPath(); g1.roundRect(PW - M - w, 190, w, 36, 18); g1.fill();
+    txt(g1, s, PW - M - w / 2, 214, 18, p.valida ? "#30d158" : "#ff453a", 700, "center");
+    if (!p.valida && p.motivo) txt(g1, p.motivo, PW - M, 250, 16, "#8b8d94", 500, "right"); }
+  // schede KPI
+  const u = (v, un) => v == null ? ["--", ""] : [String(v).replace(".", ","), un];
+  const K = [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Spinta", u(r.spinta_ms, "ms")],
+    ["#ff9f0a", "Ammortizzazione", u(r.ammort_ms, "ms")], ["#ffd60a", "Ginocchio min. atterraggio", r.ginocchio_min_amm == null ? ["--", ""] : [Math.round(r.ginocchio_min_amm) + "", "°"]]];
+  const kw = (PW - 2 * M - 4 * 16) / 5, ky = 280;
+  K.forEach(([col, l, [v, un]], j) => {
+    const x = M + j * (kw + 16); card(g1, x, ky, kw, 130);
+    g1.fillStyle = col; g1.beginPath(); g1.roundRect(x + 18, ky + 22, 5, 86, 3); g1.fill();
+    font(g1, 46, 800); const vw = g1.measureText(v).width; txt(g1, v, x + 36, ky + 72, 46, "#fff", 800); txt(g1, un, x + 40 + vw, ky + 72, 20, "#8b8d94", 600);
+    txt(g1, l, x + 36, ky + 104, 16, "#8b8d94");
+  });
+  let y = ky + 130 + 24;
+  if (a.warn) { g1.fillStyle = "rgba(255,159,10,.12)"; g1.beginPath(); g1.roundRect(M, y, PW - 2 * M, 44, 12); g1.fill(); txt(g1, a.warn, M + 18, y + 29, 17, "#ff9f0a", 600); y += 64; }
+  // sequenza video + gamba 3D
+  txt(g1, "Sequenza del salto", M, y + 30, 24, "#f2f2f7", 700); txt(g1, "video con i punti del modello · sotto la gamba 3D (profondità stimata da una camera)", M + 230, y + 30, 16, "#6e7079"); y += 50;
+  shots.forEach((s, j) => {
+    const x = M + j * (slotW + 16);
+    g1.save(); g1.beginPath(); g1.roundRect(x, y, slotW, vh, 14); g1.clip(); g1.fillStyle = "#000"; g1.fillRect(x, y, slotW, vh);
+    g1.drawImage(s.v, cx, cy, cw, ch, x, y, slotW, vh); g1.restore();
+    font(g1, 15, 700); const tw = g1.measureText(s.l).width + 22; g1.fillStyle = "rgba(15,16,19,.82)"; g1.beginPath(); g1.roundRect(x + 10, y + 10, tw, 28, 14); g1.fill();
+    txt(g1, s.l, x + 21, y + 29, 15, "#fff", 700);
+    txt(g1, `${tS(s.i)}  ·  gin ${deg(s.i, "k")}  ·  cav ${deg(s.i, "a")}`, x + slotW / 2, y + vh + 26, 14, "#c9cad0", 500, "center");
+    if (s.d3.width) { card(g1, x, y + vh + 42, slotW, 300); g1.save(); g1.beginPath(); g1.roundRect(x, y + vh + 42, slotW, 300, 18); g1.clip(); fit(g1, s.d3, x, y + vh + 42, slotW, 300); g1.restore(); }
+  });
+  y += vh + 42 + 300 + 40;
+  // angoli agli eventi
+  txt(g1, "Angoli agli eventi", M, y, 24, "#f2f2f7", 700); y += 20;
+  const cols = ["", "Ginocchio", "Anca", "Caviglia", "Tronco", "Tempo"], cwT = (PW - 2 * M) / cols.length;
+  card(g1, M, y, PW - 2 * M, 52 * (TA_EV.length + 1) + 10);
+  cols.forEach((h, j) => txt(g1, h, M + 24 + j * cwT, y + 38, 16, "#8b8d94", 600));
+  TA_EV.forEach(([k, l], i) => {
+    const yy = y + 38 + 52 * (i + 1); g1.strokeStyle = "rgba(255,255,255,.06)"; g1.beginPath(); g1.moveTo(M + 20, yy - 34); g1.lineTo(PW - M - 20, yy - 34); g1.stroke();
+    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "a"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + 24 + j * cwT, yy, 19, j ? "#f2f2f7" : "#c9cad0", j ? 600 : 500));
+  });
+
+  // ---- pagina 2: grafici + note
+  const [c2, g2] = page(); head(g2, 2);
+  let y2 = 100;
+  const chart = (src, title) => { txt(g2, title, M, y2 + 24, 24, "#f2f2f7", 700); y2 += 40; const h = Math.round((PW - 2 * M) * src.height / src.width);
+    card(g2, M, y2, PW - 2 * M, h); g2.save(); g2.beginPath(); g2.roundRect(M, y2, PW - 2 * M, h, 18); g2.clip(); g2.drawImage(src, M, y2, PW - 2 * M, h); g2.restore(); y2 += h + 44; };
+  chart(chA, "Angoli frame per frame");
+  chart(chH, "Anca (trocantere): spostamento verticale");
+  txt(g2, "Come leggere il report", M, y2 + 10, 22, "#f2f2f7", 700); y2 += 46;
+  const note = [
+    `Video ${a.fps} fps dalla camera laterale dell'iPad, punti del corpo da MediaPipe Pose (lato ${p.lato === "DX" ? "destro" : "sinistro"}).`,
+    "Altezza = g · tempo di volo² / 8. Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo).",
+    "Scala in cm dalla tibia misurata dell'atleta. Curve pulite: frame non affidabili scartati e stimati.",
+    "Spinta = da inizio salita dell'anca allo stacco: non è il contraction time della pedana.",
+    "Gamba 3D: la profondità è stimata dal modello con una sola camera, non misurata.",
+  ];
+  for (const s of note) { g2.fillStyle = "#c8102e"; g2.beginPath(); g2.arc(M + 6, y2 - 6, 4, 0, 2 * Math.PI); g2.fill(); txt(g2, s, M + 22, y2, 17, "#c9cad0"); y2 += 32; }
+  txt(g2, `Squat Angle Trainer ${BUILD} · generato il ${new Date().toLocaleString("it-IT")} · documento interno`, M, PH - 50, 15, "#6e7079");
+
+  const jpg = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(x => ok({ jpg: new Uint8Array(x), w: c.width, h: c.height })), "image/jpeg", 0.9));
+  return pdfBuild([await jpg(c1), await jpg(c2)]);
+}
+document.getElementById("taPdf").addEventListener("click", async e => {
+  const b = e.currentTarget, p = taCur; if (!p?.ana?.res || b.disabled) return;
+  b.disabled = true; b.textContent = "PDF…";
+  try {
+    const blob = await taPdf(); if (!blob) return;
+    const nome = `report_salto_${(p.atleta || "atleta").replace(/\W+/g, "_")}_${p.tipo}_${p.ts.slice(0, 16).replace(/[-:T]/g, "")}.pdf`;
+    const f = new File([blob], nome, { type: "application/pdf" });
+    window._taLastPdf = f; // per le prove
+    try { if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], title: nome }); return; } } catch (er) { if (er.name === "AbortError") return; }
+    const l = document.createElement("a"); l.href = URL.createObjectURL(f); l.download = nome; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 5000);
+  } catch (er) { console.error(er); alert("PDF non riuscito: " + (er.message || er)); }
+  finally { b.disabled = false; b.textContent = "PDF"; }
 });
 document.getElementById("taClose").addEventListener("click", () => {
   taStop(); taOpen = false; taCur = null; taOv.classList.add("hidden");
