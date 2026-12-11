@@ -197,7 +197,6 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .modeBtns button { flex: 1; min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 44px; font-weight: 800; letter-spacing: .04em; color: #fff; border: 1px solid rgba(255,255,255,.12); border-radius: 28px; background: #1a1b1f; }
 #modeTest { background: linear-gradient(160deg, #e30613 0%, #8e040c 100%); }
 .modeBtns small { font-size: 16px; font-weight: 500; letter-spacing: 0; color: rgba(255,255,255,.75); }
-#testScreen p { font-size: 18px; color: #8b8d94; }
 #testBack { font-size: 17px; font-weight: 600; padding: 14px 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: #1a1b1f; color: #f2f2f4; }
 @media (orientation: portrait) { .modeBtns { flex-direction: column; } .modeBtns button { min-height: 200px; } }
 
@@ -214,3 +213,30 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #modeUpdBtn { font-size: 15px; font-weight: 600; padding: 9px 18px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: #1a1b1f; color: #f2f2f4; }
 #modeUpdBtn.ready { background: #e30613; border-color: #e30613; color: #fff; }
 #modeUpdBtn:disabled { opacity: .5; }
+
+/* TEST · preparazione */
+#testScreen { justify-content: flex-start; overflow-y: auto; }
+#athOverlay.top { z-index: 60; }
+.tsBox { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+.tsHd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.tsCard { display: block; background: #1a1b1f; border: 1px solid rgba(255,255,255,.08); border-radius: 20px; padding: 14px 16px; color: #f2f2f4; text-align: left; font-family: inherit; }
+.tsCard small { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; color: #8b8d94; margin-bottom: 8px; }
+.tsAth { display: flex; align-items: center; gap: 14px; width: 100%; }
+.tsAth span { flex: 1; } .tsAth b { font-size: 24px; font-weight: 700; } .tsAth small { margin-bottom: 2px; }
+.tsAth img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+.tsAth i { font-style: normal; font-size: 30px; color: #8b8d94; }
+.tsRow { display: flex; gap: 12px; } .tsRow .tsCard { flex: 1; }
+.tsRow span { display: flex; align-items: baseline; gap: 6px; }
+.tsRow input { width: 100%; font-size: 28px; font-weight: 700; background: transparent; border: 0; color: #fff; font-family: inherit; }
+.tsRow input:disabled { opacity: .4; }
+.tsRow em { font-style: normal; font-size: 14px; color: #8b8d94; }
+.seg { display: flex; gap: 8px; }
+.seg button { flex: 1; height: 54px; font-size: 19px; font-weight: 700; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; background: #23252a; color: #f2f2f4; }
+.seg button.on { background: #e30613; border-color: #e30613; color: #fff; }
+.tsStep { display: flex; align-items: center; gap: 16px; }
+.tsStep b { flex: 1; text-align: center; font-size: 34px; font-weight: 700; }
+.tsStep button { width: 64px; height: 54px; font-size: 28px; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; background: #23252a; color: #fff; }
+.tsGuide ul { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.6; color: #c9cad0; }
+#tsGo { height: 64px; font-size: 21px; font-weight: 700; border: 0; border-radius: 18px; background: linear-gradient(180deg, #2ecc71, #1fa85a); color: #fff; }
+#tsGo:disabled { background: #2a2c31; color: #6b6d74; }
+#tsMsg { text-align: center; font-size: 15px; color: #8b8d94; min-height: 20px; }

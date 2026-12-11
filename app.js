@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "46";
+const BUILD = "47";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -590,7 +590,7 @@ function renderGrid(list) {
     const f = fotoUrl(g.foto);
     b.innerHTML = (f ? `<img src="${esc(f)}" alt="">` : `<div class="noimg">${esc((g.cognome || "?")[0])}</div>`) +
       `<span>${esc(g.cognome || g.nickname || "")}</span>` + (g.prova ? `<small class="prova">prova</small>` : "");
-    b.addEventListener("click", () => athMode === "analisi" ? openAnalysis(g) : selectAthlete(g));
+    b.addEventListener("click", () => athMode === "analisi" ? openAnalysis(g) : athMode === "test" ? selectTestAthlete(g) : selectAthlete(g));
     athGrid.appendChild(b);
   }
 }
@@ -790,6 +790,7 @@ let athMode = "scegli"; // il mosaico serve a scegliere l'atleta o ad aprire la 
 function openMosaic(mode) {
   athMode = mode;
   document.getElementById("athTitle").textContent = mode === "analisi" ? "Analisi · scegli l'atleta" : "Scegli l'atleta";
+  athOverlay.classList.toggle("top", mode === "test"); // in TEST il mosaico sta sopra la schermata TEST
   athOverlay.classList.remove("hidden"); loadRoster(false);
 }
 athBtn.addEventListener("click", () => openMosaic("scegli"));
@@ -1337,6 +1338,72 @@ async function keepAwake() {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !wakeLock && video.srcObject) keepAwake();
 });
+
+// ---------- TEST · preparazione ----------
+// Atleta del TEST separato da quello dell'allenamento (sceglierlo qui non chiude l'allenamento aperto).
+// Tibia condivisa col profilo (e con MV come in allenamento); arto trocantere-malleolo solo sull'iPad per ora.
+const TEST_ATH_KEY = "sat_test_athlete", TEST_CFG_KEY = "sat_test_cfg";
+const TS_TIPI = { SJ120: 120, SJ90: 90, CMJ: null }; // angolo di partenza predefinito (CMJ: nessun controllo)
+let testAthlete = null;
+try { testAthlete = JSON.parse(localStorage.getItem(TEST_ATH_KEY)); } catch {}
+let testCfg = { tipo: "SJ120", ang: 120, lato: null };
+try { Object.assign(testCfg, JSON.parse(localStorage.getItem(TEST_CFG_KEY)) || {}); } catch {}
+const tsTibia = document.getElementById("tsTibia"), tsArto = document.getElementById("tsArto");
+function tsSaveCfg() { localStorage.setItem(TEST_CFG_KEY, JSON.stringify(testCfg)); }
+function tsRender() {
+  const pr = testAthlete ? (loadProfiles()[testAthlete.id] || {}) : {};
+  document.getElementById("tsAthName").textContent = testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "Scegli";
+  const img = document.getElementById("tsAthImg"), f = testAthlete ? fotoUrl(testAthlete.foto) : "";
+  img.classList.toggle("hidden", !f); if (f) img.src = f;
+  if (document.activeElement !== tsTibia) tsTibia.value = pr.tibiaCm || "";
+  if (document.activeElement !== tsArto) tsArto.value = pr.artoCm || "";
+  tsTibia.disabled = tsArto.disabled = !testAthlete;
+  document.querySelectorAll("#tsTipo button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.tipo));
+  document.querySelectorAll("#tsLato button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.lato));
+  document.getElementById("tsAngBox").classList.toggle("hidden", testCfg.tipo === "CMJ");
+  document.getElementById("tsAng").textContent = testCfg.ang + "°";
+  const ok = testAthlete && pr.tibiaCm >= 20 && pr.artoCm >= 50 && testCfg.lato;
+  document.getElementById("tsGo").disabled = !ok;
+  document.getElementById("tsMsg").textContent = !testAthlete ? "Scegli l'atleta" : !(pr.tibiaCm >= 20) ? "Manca la tibia"
+    : !(pr.artoCm >= 50) ? "Manca l'arto trocantere–malleolo" : !testCfg.lato ? "Scegli il lato ripreso" : "";
+}
+function selectTestAthlete(g) {
+  testAthlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
+  localStorage.setItem(TEST_ATH_KEY, JSON.stringify(testAthlete));
+  athOverlay.classList.add("hidden");
+  tsRender();
+  tibiaFromMv(g.id).finally(tsRender);
+}
+document.getElementById("tsAth").addEventListener("click", () => openMosaic("test"));
+tsTibia.addEventListener("change", () => {
+  const v = Number(tsTibia.value); if (!testAthlete) return;
+  if (v >= 20 && v <= 70) {
+    setProf(testAthlete.id, { tibiaCm: v, tibiaPending: true }); tibiaToMv(testAthlete.id, v);
+    if (athlete?.id === testAthlete.id) { tibiaCm = v; tibiaIn.value = v; localStorage.setItem(TIBIA_KEY, String(v)); }
+  }
+  tsRender();
+});
+tsArto.addEventListener("change", () => {
+  const v = Number(tsArto.value); if (!testAthlete) return;
+  if (v >= 50 && v <= 120) setProf(testAthlete.id, { artoCm: v });
+  tsRender();
+});
+document.getElementById("tsTipo").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  testCfg.tipo = b.dataset.v; if (TS_TIPI[testCfg.tipo] != null) testCfg.ang = TS_TIPI[testCfg.tipo];
+  tsSaveCfg(); tsRender();
+});
+document.getElementById("tsLato").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  testCfg.lato = b.dataset.v; tsSaveCfg(); tsRender();
+});
+for (const [id, d] of [["tsAngM", -5], ["tsAngP", 5]])
+  document.getElementById(id).addEventListener("click", () => { testCfg.ang = Math.max(60, Math.min(170, testCfg.ang + d)); tsSaveCfg(); tsRender(); });
+document.getElementById("tsGo").addEventListener("click", () => {
+  document.getElementById("tsMsg").textContent = "Pronto. Il passo successivo (camera, angoli e partenza) è in costruzione.";
+});
+document.getElementById("modeTest").addEventListener("click", tsRender);
+tsRender();
 
 // ---------- Avvio ----------
 btn.addEventListener("click", async () => {

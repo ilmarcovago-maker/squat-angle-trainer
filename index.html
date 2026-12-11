@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="46">
+  <meta name="app-build" content="47">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="style.css?v=47">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -147,9 +147,24 @@
     </div>
 
     <div id="testScreen" class="hidden">
-      <h1>TEST</h1>
-      <p>In costruzione</p>
-      <button id="testBack">Torna alla scelta</button>
+      <div class="tsBox">
+        <div class="tsHd"><h1>TEST · Salto</h1><button id="testBack">Torna alla scelta</button></div>
+        <button id="tsAth" class="tsCard tsAth"><img id="tsAthImg" class="hidden" alt=""><span><small>Atleta</small><b id="tsAthName">Scegli</b></span><i>›</i></button>
+        <div class="tsRow">
+          <label class="tsCard"><small>Tibia</small><span><input id="tsTibia" type="number" inputmode="numeric" min="20" max="70" step="0.5" placeholder="–"><em>cm</em></span></label>
+          <label class="tsCard"><small>Arto trocantere–malleolo</small><span><input id="tsArto" type="number" inputmode="decimal" min="50" max="120" step="0.5" placeholder="–"><em>cm</em></span></label>
+        </div>
+        <div class="tsCard"><small>Tipo di salto</small><div class="seg" id="tsTipo"><button data-v="SJ120">SJ 120°</button><button data-v="SJ90">SJ 90°</button><button data-v="CMJ">CMJ</button></div></div>
+        <div class="tsCard" id="tsAngBox"><small>Angolo di partenza del ginocchio (180° = gamba tesa)</small><div class="tsStep"><button id="tsAngM">−</button><b id="tsAng">120°</b><button id="tsAngP">+</button></div></div>
+        <div class="tsCard"><small>Lato ripreso</small><div class="seg" id="tsLato"><button data-v="SX">SX</button><button data-v="DX">DX</button></div></div>
+        <div class="tsCard tsGuide"><small>Posizionamento</small>
+          <ul><li>iPad su treppiede, di lato e perpendicolare al giocatore, a circa 3 m</li>
+          <li>Camera all'altezza del bacino</li>
+          <li>Giocatore tutto nell'inquadratura, anche in volo</li>
+          <li>Buona luce: con poca luce la camera scende sotto i 60 fps</li></ul></div>
+        <button id="tsGo" disabled>Avanti</button>
+        <p id="tsMsg"></p>
+      </div>
     </div>
 
     <div id="overlay">
@@ -157,6 +172,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=46"></script>
+  <script type="module" src="app.js?v=47"></script>
 </body>
 </html>
