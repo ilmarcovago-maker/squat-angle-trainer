@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "47";
+const BUILD = "48";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1274,8 +1274,9 @@ function processFrame(now, meta) {
     const dMt = Number.isFinite(mt) && Number.isFinite(lastMT) ? mt - lastMT : NaN;
     frameT += dMt > 0 && dMt < 0.5 ? dMt : (lastClk ? Math.max(clk - lastClk, 1e-3) : 0);
     lastMT = mt; lastClk = clk;
-    const useRoi = roi.on;
+    const useRoi = roi.on && !testOn; // nel TEST niente area di analisi: frame intero
     const res = landmarker.detectForVideo(useRoi ? roiInput() : video, performance.now());
+    if (testOn) { testFrame(res.landmarks?.[0] || null, frameT); schedule(); return; } // TEST: logica separata, l'allenamento non gira
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     if (useRoi) drawRoi();
@@ -1399,8 +1400,139 @@ document.getElementById("tsLato").addEventListener("click", e => {
 });
 for (const [id, d] of [["tsAngM", -5], ["tsAngP", 5]])
   document.getElementById(id).addEventListener("click", () => { testCfg.ang = Math.max(60, Math.min(170, testCfg.ang + d)); tsSaveCfg(); tsRender(); });
-document.getElementById("tsGo").addEventListener("click", () => {
-  document.getElementById("tsMsg").textContent = "Pronto. Il passo successivo (camera, angoli e partenza) è in costruzione.";
+// ---------- TEST · angoli in diretta e controllo della partenza (SJ) ----------
+// Lato fisso scelto nella preparazione. Angoli 2D in pixel, filtrati (One Euro) solo per la vista e il controllo.
+// Ginocchio = anca-ginocchio-caviglia, Anca = spalla-anca-ginocchio (180 = estese),
+// Caviglia = ginocchio-caviglia-punta del piede (angolo interno), Tronco = spalla-anca rispetto alla verticale (+ = in avanti).
+let testOn = false, loopOn = false;
+const TL_IDX = { SX: { sh: 11, hip: 23, kn: 25, an: 27, he: 29, toe: 31 }, DX: { sh: 12, hip: 24, kn: 26, an: 28, he: 30, toe: 32 } };
+const TL_NOMI = { sh: "spalla", hip: "anca", kn: "ginocchio", an: "caviglia", toe: "piede" };
+const TL_TOL = 5, TL_STILL = 2, TL_HOLD = 2, TL_CM = 3, TL_PUSH = 10, TL_WAIT = 5; // °, °, s, °, °, s
+const tlCanvas = document.getElementById("tlCanvas"), tlCtx = tlCanvas.getContext("2d");
+const tlBox = document.getElementById("tlBox"), tlTxt = document.getElementById("tlTxt"), tlBig = document.getElementById("tlBig"), tlNew = document.getElementById("tlNew");
+const tlF = { k: new OneEuro(1.0, 0.02), h: new OneEuro(1.0, 0.02), a: new OneEuro(1.0, 0.02), t: new OneEuro(1.0, 0.02) };
+let tl = null; // stato della prova in corso
+let tlFpsN = 0, tlFpsT0 = 0;
+
+function tlReset() {
+  tl = { state: "pos", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0 };
+  Object.values(tlF).forEach(f => f.reset());
+  tlBig.classList.add("hidden"); tlNew.classList.add("hidden");
+}
+function tlP(p) { return [p.x * tlCanvas.width, p.y * tlCanvas.height]; }
+function tlOk(p) { return p && (p.visibility ?? 0) >= MIN_VIS && p.x > 0.01 && p.x < 0.99 && p.y > 0.01 && p.y < 0.99; }
+function tlAng3(a, b, c) { // angolo interno in b (gradi)
+  const v1x = a[0] - b[0], v1y = a[1] - b[1], v2x = c[0] - b[0], v2y = c[1] - b[1];
+  const n = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+  return n ? Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / n))) * 180 / Math.PI : null;
+}
+function tlBeep() { // suona sempre (anche con i beep dell'allenamento spenti)
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime, osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+  osc.type = "square"; osc.frequency.value = 1500;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+  osc.connect(g).connect(audioCtx.destination); osc.start(t); osc.stop(t + 0.4);
+}
+function tlSet(cls, txt) { tlBox.className = "tlBox " + cls; tlTxt.textContent = txt; }
+function tlFmt(v) { return v == null ? "--" : `${Math.round(v)}°`; }
+function tlEsito(ok, txt) {
+  tl.state = "esito";
+  tlBig.textContent = ok ? "VALIDA" : "NON VALIDA"; tlBig.className = ok ? "ok" : "ko";
+  tlSet(ok ? "green" : "red", txt);
+  tlNew.classList.remove("hidden");
+}
+
+function testFrame(lm, t) {
+  if (tlCanvas.width !== video.videoWidth || tlCanvas.height !== video.videoHeight) { tlCanvas.width = video.videoWidth; tlCanvas.height = video.videoHeight; }
+  tlCtx.drawImage(video, 0, 0, tlCanvas.width, tlCanvas.height);
+  const I = TL_IDX[testCfg.lato || "SX"];
+  const P = {}, ok = {};
+  for (const k in I) { ok[k] = lm ? tlOk(lm[I[k]]) : false; if (lm) P[k] = tlP(lm[I[k]]); }
+  let K = null, H = null, A = null, T = null;
+  if (ok.hip && ok.kn && ok.an) K = tlAng3(P.hip, P.kn, P.an);
+  if (ok.sh && ok.hip && ok.kn) H = tlAng3(P.sh, P.hip, P.kn);
+  if (ok.kn && ok.an && ok.toe) A = tlAng3(P.kn, P.an, P.toe);
+  if (ok.sh && ok.hip) {
+    const fwd = ok.he && ok.toe ? Math.sign(P.toe[0] - P.he[0]) || 1 : 1; // verso dello sguardo dal piede
+    T = Math.atan2((P.sh[0] - P.hip[0]) * fwd, P.hip[1] - P.sh[1]) * 180 / Math.PI;
+  }
+  K = K == null ? (tlF.k.reset(), null) : tlF.k.filter(K, t);
+  H = H == null ? (tlF.h.reset(), null) : tlF.h.filter(H, t);
+  A = A == null ? (tlF.a.reset(), null) : tlF.a.filter(A, t);
+  T = T == null ? (tlF.t.reset(), null) : tlF.t.filter(T, t);
+  document.getElementById("tlK").textContent = tlFmt(K);
+  document.getElementById("tlH").textContent = tlFmt(H);
+  document.getElementById("tlA").textContent = tlFmt(A);
+  document.getElementById("tlT").textContent = tlFmt(T);
+
+  // Scheletro del lato ripreso: spalla-anca-ginocchio-caviglia-tallone-punta
+  if (lm) {
+    const u = tlCanvas.height / 120, chain = ["sh", "hip", "kn", "an", "he", "toe"].filter(k => ok[k]);
+    tlCtx.save(); tlCtx.lineCap = tlCtx.lineJoin = "round";
+    const path = () => { tlCtx.beginPath(); chain.forEach((k, i) => i ? tlCtx.lineTo(...P[k]) : tlCtx.moveTo(...P[k])); };
+    path(); tlCtx.strokeStyle = "rgba(0,0,0,.6)"; tlCtx.lineWidth = 2.2 * u; tlCtx.stroke();
+    path(); tlCtx.strokeStyle = COL; tlCtx.lineWidth = 1.3 * u; tlCtx.stroke();
+    for (const k of chain) { tlCtx.beginPath(); tlCtx.arc(...P[k], 1.6 * u, 0, 2 * Math.PI); tlCtx.fillStyle = "#fff"; tlCtx.fill(); }
+    tlCtx.restore();
+  }
+
+  tlFpsN++;
+  const now = performance.now();
+  if (now - tlFpsT0 >= 1000) { document.getElementById("tlFps").textContent = `${Math.round(tlFpsN * 1000 / (now - tlFpsT0))} fps`; tlFpsN = 0; tlFpsT0 = now; }
+
+  if (testCfg.tipo === "CMJ") { tlSet("grey", lm ? "CMJ: angoli in diretta" : "Giocatore non trovato"); return; }
+  const target = testCfg.ang;
+
+  if (tl.state === "pos") {
+    const miss = ["hip", "kn", "an"].filter(k => !ok[k]).map(k => TL_NOMI[k]);
+    if (!lm || miss.length) { tl.buf = []; tlSet("red", lm ? `Non visibili: ${miss.join(", ")}` : "Giocatore non trovato"); return; }
+    if (Math.abs(K - target) > TL_TOL) { tl.buf = []; tlSet("red", `Ginocchio ${Math.round(K)}°  ·  obiettivo ${target}° ±${TL_TOL}`); return; }
+    tl.buf.push([t, K]);
+    while (tl.buf.length && t - tl.buf[0][0] > TL_HOLD) tl.buf.shift();
+    let lo = Infinity, hi = -Infinity; for (const [, k] of tl.buf) { lo = Math.min(lo, k); hi = Math.max(hi, k); }
+    if (hi - lo >= TL_STILL) { tl.buf = [[t, K]]; tlSet("red", "Fermo! Si sta muovendo"); return; }
+    const held = t - tl.buf[0][0];
+    if (held < TL_HOLD - 0.02) { tlSet("amber", `Fermo… ${held.toFixed(1).replace(".", ",")} / ${TL_HOLD} s`); return; }
+    tl.state = "vai"; tl.tVai = t; tl.angVai = K; tl.minK = K;
+    tlBig.textContent = "VAI"; tlBig.className = "vai"; tlBeep();
+    tlSet("green", `Partenza a ${Math.round(K)}°`);
+    return;
+  }
+  if (tl.state === "vai") {
+    if (K == null) return; // ginocchio perso per un frame: si aspetta
+    if (!tl.push) {
+      tl.minK = Math.min(tl.minK, K);
+      if (tl.angVai - tl.minK > TL_CM) return tlEsito(false, `Contromovimento di ${Math.round(tl.angVai - tl.minK)}° prima della spinta`);
+      if (K > tl.angVai + TL_PUSH) { tl.push = true; tl.tPush = t; return; }
+      if (t - tl.tVai > TL_WAIT) return tlEsito(false, `Nessuna spinta entro ${TL_WAIT} s dal VAI`);
+    } else if (t - tl.tPush > 1.5) {
+      return tlEsito(true, `Partenza ${Math.round(tl.angVai)}°  ·  discesa max ${Math.max(0, Math.round(tl.angVai - tl.minK))}°`);
+    }
+  }
+}
+
+async function testLiveOpen() {
+  const msg = document.getElementById("tsMsg");
+  if (!landmarker) { msg.textContent = "Modello ancora in caricamento, riprova tra poco"; return; }
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); // sbloccato dal tocco (iOS)
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  try {
+    if (!video.srcObject) { msg.textContent = "Avvio camera…"; await startCamera(); keepAwake(); overlay.classList.add("hidden"); }
+  } catch (e) { msg.textContent = `Errore camera: ${e.message || e.name}`; return; }
+  msg.textContent = "";
+  document.getElementById("tlAth").textContent = testAthlete ? testAthlete.cognome : "";
+  document.getElementById("tlTipo").textContent = `${testCfg.tipo === "CMJ" ? "CMJ" : "SJ " + testCfg.ang + "°"} · ${testCfg.lato}`;
+  tlReset(); tlFpsN = 0; tlFpsT0 = performance.now();
+  testOn = true;
+  document.getElementById("testLive").classList.remove("hidden");
+  if (!loopOn) { loopOn = true; schedule(); }
+}
+document.getElementById("tsGo").addEventListener("click", testLiveOpen);
+tlNew.addEventListener("click", tlReset);
+document.getElementById("tlEnd").addEventListener("click", () => {
+  testOn = false; tl = null;
+  document.getElementById("testLive").classList.add("hidden");
+  angleFilter.reset(); hipFilter.reset(); filterSide = null; // l'allenamento riparte pulito
 });
 document.getElementById("modeTest").addEventListener("click", tsRender);
 tsRender();
@@ -1413,7 +1545,7 @@ btn.addEventListener("click", async () => {
     await startCamera();
     keepAwake();
     overlay.classList.add("hidden");
-    schedule();
+    if (!loopOn) { loopOn = true; schedule(); }
   } catch (e) {
     console.error(e);
     btn.disabled = false;

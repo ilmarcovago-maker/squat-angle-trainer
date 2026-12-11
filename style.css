@@ -240,3 +240,21 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #tsGo { height: 64px; font-size: 21px; font-weight: 700; border: 0; border-radius: 18px; background: linear-gradient(180deg, #2ecc71, #1fa85a); color: #fff; }
 #tsGo:disabled { background: #2a2c31; color: #6b6d74; }
 #tsMsg { text-align: center; font-size: 15px; color: #8b8d94; min-height: 20px; }
+
+/* TEST · angoli in diretta e partenza */
+#testLive { position: fixed; inset: 0; z-index: 55; background: #000; display: flex; align-items: center; justify-content: center; }
+#tlCanvas { width: 100%; height: 100%; object-fit: contain; }
+.tlTop { position: absolute; top: calc(12px + env(safe-area-inset-top, 0)); left: 16px; right: 16px; display: flex; align-items: center; gap: 14px; font-size: 17px; text-shadow: 0 1px 4px #000; }
+.tlTop b { font-size: 22px; } #tlFps { margin-left: auto; opacity: .7; font-size: 14px; }
+#tlEnd { font-size: 16px; font-weight: 600; padding: 10px 20px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: rgba(20,20,22,.8); color: #fff; }
+.tlAng { position: absolute; top: calc(64px + env(safe-area-inset-top, 0)); left: 16px; display: flex; flex-direction: column; gap: 8px; }
+.tlAng div { background: rgba(20,20,22,.78); border-radius: 14px; padding: 8px 14px; min-width: 130px; }
+.tlAng small { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; color: #a9abb2; }
+.tlAng b { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#tlBig { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 180px; font-weight: 900; text-shadow: 0 4px 20px #000; pointer-events: none; }
+#tlBig.vai, #tlBig.ok { color: #2ecc71; } #tlBig.ko { color: #ff3b30; font-size: 110px; }
+#tlBig { white-space: nowrap; }
+.tlBottom { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0)); left: 16px; right: 16px; display: flex; gap: 12px; align-items: stretch; }
+.tlBox { flex: 1; border-radius: 18px; padding: 18px 22px; font-size: 24px; font-weight: 700; text-align: center; background: #444; }
+.tlBox.red { background: #c0261d; } .tlBox.amber { background: #c98a0b; } .tlBox.green { background: #1fa85a; } .tlBox.grey { background: rgba(40,40,44,.9); }
+#tlNew { font-size: 20px; font-weight: 700; padding: 0 28px; border: 0; border-radius: 18px; background: #fff; color: #111; }

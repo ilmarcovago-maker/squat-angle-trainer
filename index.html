@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="47">
+  <meta name="app-build" content="48">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=47">
+  <link rel="stylesheet" href="style.css?v=48">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -167,11 +167,19 @@
       </div>
     </div>
 
+    <div id="testLive" class="hidden">
+      <canvas id="tlCanvas"></canvas>
+      <div class="tlTop"><b id="tlAth"></b><span id="tlTipo"></span><span id="tlFps"></span><button id="tlEnd">Fine</button></div>
+      <div class="tlAng"><div><small>Ginocchio</small><b id="tlK">--</b></div><div><small>Anca</small><b id="tlH">--</b></div><div><small>Caviglia</small><b id="tlA">--</b></div><div><small>Tronco</small><b id="tlT">--</b></div></div>
+      <div id="tlBig" class="hidden"></div>
+      <div class="tlBottom"><div id="tlBox" class="tlBox"><span id="tlTxt"></span></div><button id="tlNew" class="hidden">Nuova prova</button></div>
+    </div>
+
     <div id="overlay">
       <button id="startBtn" disabled>Caricamento modello…</button>
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=47"></script>
+  <script type="module" src="app.js?v=48"></script>
 </body>
 </html>
