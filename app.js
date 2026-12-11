@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52";
+const BUILD = "52.1";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1899,6 +1899,29 @@ document.getElementById("tlProve").addEventListener("click", async () => {
   const list = await taRenderList(null);
   if (list.length) taLoad(list[list.length - 1].client_id);
   else { document.getElementById("taTitle").textContent = "Prove di oggi"; document.getElementById("taBusy").classList.add("hidden"); }
+});
+// Esporta la prova aperta: video + CSV frame per frame + JSON completo (condivisione iOS → File / AirDrop / chat)
+document.getElementById("taExp").addEventListener("click", async () => {
+  const p = taCur; if (!p) return;
+  const nome = `salto_${(p.atleta || "atleta").replace(/\W+/g, "_")}_${p.tipo}_${p.ts.slice(0, 19).replace(/[-:T]/g, "")}`;
+  const files = [];
+  if (p.video) files.push(new File([p.video], `${nome}.${/webm/.test(p.video.type) ? "webm" : "mp4"}`, { type: p.video.type || "video/mp4" }));
+  if (p.ana?.rows) {
+    const ev = {}; for (const [k, l] of TA_EV) if (p.ana.ev[k] != null) ev[p.ana.ev[k]] = l;
+    const q = v => v == null ? "" : String(v).replace(".", ",");
+    const csv = ["frame;t_s;ginocchio;anca;caviglia;tronco;anca_y_px;piede_y_px;tibia_px;evento",
+      ...p.ana.rows.map((r, i) => [i, q(r.t), q(r.k), q(r.h), q(r.a), q(r.tr), q(r.hy), q(r.fy), q(r.sh), ev[i] || ""].join(";"))].join("\n");
+    files.push(new File(["\ufeff" + csv], `${nome}.csv`, { type: "text/csv" }));
+  }
+  const { video: _v, ...meta } = p;
+  files.push(new File([JSON.stringify(meta)], `${nome}.json`, { type: "application/json" }));
+  try {
+    if (navigator.canShare?.({ files })) { await navigator.share({ files, title: nome }); return; }
+  } catch (e) { if (e.name === "AbortError") return; }
+  for (const f of files) { // senza condivisione: download dei file
+    const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
 });
 document.getElementById("taClose").addEventListener("click", () => {
   taStop(); taOpen = false; taCur = null; taOv.classList.add("hidden");
