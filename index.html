@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="49">
+  <meta name="app-build" content="50">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=49">
+  <link rel="stylesheet" href="style.css?v=50">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -169,10 +169,24 @@
 
     <div id="testLive" class="hidden">
       <canvas id="tlCanvas"></canvas>
-      <div class="tlTop"><b id="tlAth"></b><span id="tlTipo"></span><span id="tlSaved"></span><span id="tlFps"></span><button id="tlEnd">Fine</button></div>
+      <div class="tlTop"><b id="tlAth"></b><span id="tlTipo"></span><span id="tlSaved"></span><button id="tlProve">Prove</button><span id="tlFps"></span><button id="tlEnd">Fine</button></div>
       <div class="tlAng"><div><small>Ginocchio</small><b id="tlK">--</b></div><div><small>Anca</small><b id="tlH">--</b></div><div><small>Caviglia</small><b id="tlA">--</b></div><div><small>Tronco</small><b id="tlT">--</b></div></div>
       <div id="tlBig" class="hidden"></div>
       <div class="tlBottom"><div id="tlBox" class="tlBox"><span id="tlTxt"></span></div><button id="tlRec" class="hidden">Registra</button><button id="tlDel" class="hidden">Scarta prova</button><button id="tlNew" class="hidden">Nuova prova</button></div>
+    </div>
+
+    <div id="taOv" class="hidden">
+      <div class="taTop"><b id="taTitle"></b><button id="taClose">Chiudi</button></div>
+      <div class="taMain">
+        <div id="taList"></div>
+        <div class="taView">
+          <div class="taCanWrap"><canvas id="taCanvas"></canvas><div id="taBusy" class="hidden"></div></div>
+          <div class="taCtl"><button id="taPrev">◀</button><input id="taSlider" type="range" min="0" max="0" value="0"><button id="taNext">▶</button><button id="taPlay">Play</button></div>
+          <div id="taTime"></div>
+          <div id="taEv"></div>
+          <div id="taRes"></div>
+        </div>
+      </div>
     </div>
 
     <div id="overlay">
@@ -180,6 +194,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=49"></script>
+  <script type="module" src="app.js?v=50"></script>
 </body>
 </html>
