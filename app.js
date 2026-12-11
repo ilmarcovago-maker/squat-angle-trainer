@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "52.2";
+const BUILD = "52.3";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1897,7 +1897,7 @@ function taDraw() {
   const f = v => v == null ? "--" : Math.round(v) + "°";
   document.getElementById("taTime").textContent = `frame ${taIdx + 1}/${taCur.ana.rows.length} · ${R.t.toFixed(3).replace(".", ",")} s · gin ${f(R.k)} · anca ${f(R.h)} · cav ${f(R.a)} · tronco ${f(R.tr)}${R.x ? " · stimato (punti non affidabili)" : ""}${ev ? " · " + ev[1].toUpperCase() : ""}`;
   taSlider.value = taIdx;
-  taRenderEv(); taChart();
+  taRenderEv(); taChart(); taHip();
 }
 // Grafico ginocchio e caviglia frame per frame: linee tratteggiate = eventi, linea rossa = frame mostrato. Tocco = vai a quel frame.
 const taChartEl = document.getElementById("taChart");
@@ -1938,6 +1938,74 @@ taChartEl.addEventListener("click", e => {
   const a = taCur?.ana; if (!a) return;
   const r = taChartEl.getBoundingClientRect(), L = 44, Rt = 8, f = (e.clientX - r.left - L) / (r.width - L - Rt);
   taStop(); taGo(Math.round(Math.max(0, Math.min(1, f)) * (a.rows.length - 1)));
+});
+// Trocantere (anca): spostamento verticale nel tempo, 0 = posizione all'inizio della spinta, + = in alto.
+// Retta di regressione della salita (inizio → punto più alto) e della discesa (punto più alto → fine ammortizzazione),
+// pendenza in m/s; pallini su stacco e atterraggio. Mostra solo il salto (inizio −0,15 s … fine ammort. +0,15 s). Tocco = vai al frame.
+const taHipEl = document.getElementById("taHip");
+function taHipWin(a) {
+  const R = a.rows, e = a.ev, n = R.length, m = Math.round(0.15 * a.fps);
+  const i0 = e.ini ?? (e.stc != null ? e.stc - Math.round(0.4 * a.fps) : 0), i1 = e.amm ?? (e.att != null ? e.att + Math.round(0.3 * a.fps) : n - 1);
+  return [Math.max(0, i0 - m), Math.min(n - 1, i1 + m)];
+}
+function taFit(pts) { // retta ai minimi quadrati: y = q + p·x
+  if (pts.length < 2) return null;
+  const k = pts.length, sx = pts.reduce((s, p) => s + p[0], 0), sy = pts.reduce((s, p) => s + p[1], 0);
+  const sxx = pts.reduce((s, p) => s + p[0] * p[0], 0), sxy = pts.reduce((s, p) => s + p[0] * p[1], 0), den = k * sxx - sx * sx;
+  if (!den) return null;
+  const p = (k * sxy - sx * sy) / den; return { p, q: (sy - p * sx) / k };
+}
+function taHip() {
+  const a = taCur?.ana; if (!a) return;
+  const c = taHipEl, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  g.font = "11px -apple-system, system-ui, sans-serif";
+  const R = a.rows, e = a.ev, s = a.cmPx;
+  const [w0, w1] = taHipWin(a), ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null;
+  if (!s || ref == null) { g.fillStyle = "#8b8d94"; g.fillText("Trocantere: servono inizio o stacco", 12, 20); return; }
+  const d = i => R[i]?.hy == null ? null : (ref - R[i].hy) * s; // cm
+  const pts = []; for (let i = w0; i <= w1; i++) { const v = d(i); if (v != null) pts.push([i, v]); }
+  if (pts.length < 2) return;
+  const L = 44, Rt = 8, T = 22, B = 18, ys = pts.map(p => p[1]);
+  const lo = Math.floor((Math.min(...ys) - 3) / 10) * 10, hi = Math.ceil((Math.max(...ys) + 3) / 10) * 10;
+  const X = i => L + (W - L - Rt) * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (let v = lo; v <= hi; v += (hi - lo > 60 ? 20 : 10)) {
+    g.strokeStyle = v === 0 ? "rgba(255,255,255,.25)" : "rgba(255,255,255,.08)"; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rt, Y(v)); g.stroke();
+    g.fillStyle = "#8b8d94"; g.fillText(v + " cm", L - 6, Y(v));
+  }
+  // curva
+  g.strokeStyle = "#e5e5ea"; g.lineWidth = 2; g.beginPath(); pts.forEach(([i, v], k) => k ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v))); g.stroke();
+  // rette di salita e discesa (sui frame del tratto, in m/s)
+  let pk = pts[0]; for (const p of pts) if (p[1] > pk[1]) pk = p;
+  const tr = [];
+  const seg = (from, to, col, nome) => {
+    if (from == null || to == null || to - from < 2) return;
+    const sp = pts.filter(([i]) => i >= from && i <= to), f = taFit(sp); if (!f) return;
+    const x0 = from - (to - from) * 0.1, x1 = to + (to - from) * 0.1;
+    g.save(); g.beginPath(); g.rect(L, T, W - L - Rt, H - T - B); g.clip();
+    g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(X(x0), Y(f.q + f.p * x0)); g.lineTo(X(x1), Y(f.q + f.p * x1)); g.stroke(); g.restore();
+    tr.push([col, `${nome} ${(f.p * a.fps / 100).toFixed(2).replace(".", ",")} m/s`]);
+  };
+  seg(e.ini ?? e.stc, pk[0], "#34c759", "Salita");
+  seg(pk[0], e.amm ?? e.att, "#ff9f0a", "Discesa");
+  // stacco e atterraggio
+  for (const [k, l] of [["stc", "Stacco"], ["att", "Atterraggio"]]) {
+    const i = e[k], v = i == null ? null : d(i); if (v == null || i < w0 || i > w1) continue;
+    g.fillStyle = "#ff3b30"; g.beginPath(); g.arc(X(i), Y(v), 5, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "bottom"; g.fillText(l, X(i), Y(v) - 7);
+  }
+  if (taIdx >= w0 && taIdx <= w1) { g.strokeStyle = "rgba(255,59,48,.7)"; g.lineWidth = 1; g.beginPath(); g.moveTo(X(taIdx), T); g.lineTo(X(taIdx), H - B); g.stroke(); }
+  g.textAlign = "left"; g.textBaseline = "top"; g.fillStyle = "#c9cad0"; g.fillText("Trocantere: spostamento verticale", L, 4);
+  let x = L + 200; for (const [col, txt] of tr) { g.fillStyle = col; g.fillText("- - " + txt, x, 4); x += g.measureText("- - " + txt).width + 16; }
+  g.textBaseline = "bottom"; g.fillStyle = "#8b8d94"; g.fillText(`${R[w0].t.toFixed(2).replace(".", ",")} s`, L, H); g.textAlign = "right"; g.fillText(`${R[w1].t.toFixed(2).replace(".", ",")} s`, W - Rt, H);
+}
+taHipEl.addEventListener("click", e => {
+  const a = taCur?.ana; if (!a) return;
+  const [w0, w1] = taHipWin(a), r = taHipEl.getBoundingClientRect(), L = 44, Rt = 8, f = (e.clientX - r.left - L) / (r.width - L - Rt);
+  taStop(); taGo(w0 + Math.round(Math.max(0, Math.min(1, f)) * (w1 - w0)));
 });
 async function taGo(i) {
   if (!taCur?.ana) return;

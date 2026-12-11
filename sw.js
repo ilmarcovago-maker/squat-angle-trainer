@@ -2,7 +2,7 @@
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio cambiare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js). Numerazione: 52.1, 52.2… per piccole modifiche, intero nuovo per cambiamenti importanti.
-const VERSION = "v52.2";
+const VERSION = "v52.3";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
