@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="52.9">
+  <meta name="app-build" content="53">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=52.9">
+  <link rel="stylesheet" href="style.css?v=53">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -180,18 +180,22 @@
       <div class="taMain">
         <div id="taList"></div>
         <div class="taView">
-          <div id="taHead"></div>
-          <div id="taRes"></div>
+          <div class="taHero"><div id="taHead"></div><div id="taRes"></div></div>
           <div class="taStage">
             <div class="taCanWrap"><canvas id="taCanvas"></canvas><div id="taBusy" class="hidden"></div></div>
             <div id="ta3d"><div class="ta3dPh"><b>Gamba 3D</b><span>si apre con la prova</span></div></div>
           </div>
-          <div class="taCtl"><button id="taPrev">◀</button><button id="taPlay">Play</button><button id="taNext">▶</button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
+          <div class="taCtl"><button id="taPrev" aria-label="Frame prima">◀</button><button id="taPlay">Play</button><button id="taNext" aria-label="Frame dopo">▶</button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
           <div id="taTime"></div>
-          <canvas id="taChart"></canvas>
-          <canvas id="taHip"></canvas>
-          <div class="taSec"><h3>Angoli agli eventi</h3><div id="taTabBox"></div></div>
-          <div class="taSec"><h3>Eventi · correggi a mano</h3><div id="taEv"></div></div>
+          <div class="taCard taCharts">
+            <div class="taSeg"><button data-c="taChart" class="on">Angoli</button><button data-c="taHip">Anca (trocantere)</button></div>
+            <canvas id="taChart"></canvas>
+            <canvas id="taHip" class="hidden"></canvas>
+          </div>
+          <div class="taGrid2">
+            <div class="taSec"><h3>Angoli agli eventi</h3><div id="taTabBox"></div></div>
+            <div class="taSec"><h3>Eventi · correggi a mano</h3><div id="taEv"></div></div>
+          </div>
         </div>
       </div>
     </div>
@@ -201,6 +205,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=52.9"></script>
+  <script type="module" src="app.js?v=53"></script>
 </body>
 </html>
