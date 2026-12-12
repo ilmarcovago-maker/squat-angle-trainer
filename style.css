@@ -340,7 +340,7 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 #taTime span.est { background: rgba(255,159,10,.14); color: #ffb340; border-color: transparent; }
 .taCard { flex: none; background: #141518; border: 1px solid rgba(255,255,255,.06); border-radius: 20px; padding: 10px; }
 .taCharts canvas { background: transparent; margin: 0; border-radius: 0; }
-.taCharts #taChart { height: 280px; } .taCharts #taHip { height: 300px; }
+.taCharts #taChart { height: 280px; } .taCharts #taHip { height: 300px; } .taCharts #taPush { height: 320px; }
 .taSeg { display: inline-flex; background: #0f1013; border-radius: 12px; padding: 3px; gap: 2px; margin: 2px 4px 6px; }
 .taSeg button { border: 0; border-radius: 9px; padding: 8px 16px; background: transparent; color: #a9abb2; font-size: 14px; font-weight: 600; font-family: inherit; }
 .taSeg button.on { background: #2c2e34; color: #fff; }
@@ -349,3 +349,5 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taSec h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8b8d94; margin-bottom: 10px; }
 @media (max-width: 900px) { .taHero, .taGrid2 { grid-template-columns: 1fr; } }
 .taDay { width: 100%; flex: none; font: 600 15px -apple-system, system-ui, sans-serif; color: #fff; background: #1a1b1f; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 12px; }
+
+#taPush { flex: none; width: 100%; height: 320px; background: #141518; border-radius: 12px; margin-top: 8px; touch-action: manipulation; }

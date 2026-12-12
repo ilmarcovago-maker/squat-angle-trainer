@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="53.2">
+  <meta name="app-build" content="53.3">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=53.2">
+  <link rel="stylesheet" href="style.css?v=53.3">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -188,9 +188,10 @@
           <div class="taCtl"><button id="taPrev" aria-label="Frame prima">◀</button><button id="taPlay">Play</button><button id="taNext" aria-label="Frame dopo">▶</button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
           <div id="taTime"></div>
           <div class="taCard taCharts">
-            <div class="taSeg"><button data-c="taChart" class="on">Angoli</button><button data-c="taHip">Anca (trocantere)</button></div>
+            <div class="taSeg"><button data-c="taChart" class="on">Angoli</button><button data-c="taPush">Spinta</button><button data-c="taHip">Anca (trocantere)</button></div>
             <canvas id="taChart"></canvas>
             <canvas id="taHip" class="hidden"></canvas>
+            <canvas id="taPush" class="hidden"></canvas>
           </div>
           <div class="taGrid2">
             <div class="taSec"><h3>Angoli agli eventi</h3><div id="taTabBox"></div></div>
@@ -205,6 +206,6 @@
       <p id="status"></p>
     </div>
   </main>
-  <script type="module" src="app.js?v=53.2"></script>
+  <script type="module" src="app.js?v=53.3"></script>
 </body>
 </html>

@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "53.2";
+const BUILD = "53.3";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1926,7 +1926,7 @@ function taDraw() {
   const R = taCur.ana.rows[taIdx];
   taCtx.drawImage(taVid, 0, 0, taCanvas.width, taCanvas.height);
   if (R?.p) {
-    const u = taCanvas.height / 120, pts = R.p.filter(Boolean);
+    const u = taCanvas.height / 120, pts = R.p.filter((q, i) => q && i !== 4); // piede = malleolo → punta (53.3), niente tallone
     taCtx.save(); taCtx.lineCap = taCtx.lineJoin = "round";
     const path = () => { taCtx.beginPath(); pts.forEach((q, i) => i ? taCtx.lineTo(...q) : taCtx.moveTo(...q)); };
     path(); taCtx.strokeStyle = "rgba(0,0,0,.6)"; taCtx.lineWidth = 2.2 * u; taCtx.stroke();
@@ -1938,14 +1938,14 @@ function taDraw() {
   const f = v => v == null ? "--" : Math.round(v) + "°";
   const chip = (l, v, c = "") => `<span class="${c}"><small>${l}</small>${v}</span>`;
   document.getElementById("taTime").innerHTML = chip("frame", `${taIdx + 1} / ${taCur.ana.rows.length}`) + chip("tempo", R.t.toFixed(3).replace(".", ",") + " s") +
-    chip("ginocchio", f(R.k)) + chip("anca", f(R.h)) + chip("caviglia", f(R.af)) + chip("tronco", f(R.tr)) + (ev ? chip("evento", ev[1], "ev") : "") + (R.x ? chip("punti", "stimati", "est") : "");
+    chip("ginocchio", f(R.k)) + chip("anca", f(R.h)) + chip("caviglia", f(R.a)) + chip("tronco", f(R.tr)) + (ev ? chip("evento", ev[1], "ev") : "") + (R.x ? chip("punti", "stimati", "est") : "");
   taSlider.value = taIdx;
-  taRenderEv(); taChart(); taHip(); ta3dDraw();
+  taRenderEv(); taChart(); taHip(); taPush(); ta3dDraw();
 }
 document.querySelector(".taSeg").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   for (const x of document.querySelectorAll(".taSeg button")) { x.classList.toggle("on", x === b); document.getElementById(x.dataset.c).classList.toggle("hidden", x !== b); }
-  if (taCur?.ana) { taChart(); taHip(); }
+  if (taCur?.ana) { taChart(); taHip(); taPush(); }
 });
 // Gamba 3D frame per frame dai punti 3D del modello (worldLandmarks: metri, origine tra le anche, y in basso).
 // Con una sola camera di lato la profondità è STIMATA dal modello. Il salto (spostamento verticale) viene dall'anca 2D in cm.
@@ -2038,9 +2038,9 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   const Q = P.map(proj);
   const seg = (i, j, col, w, glow) => { g.strokeStyle = col; g.lineWidth = w; g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 10 : 0; g.beginPath(); g.moveTo(Q[i][0], Q[i][1]); g.lineTo(Q[j][0], Q[j][1]); g.stroke(); g.shadowBlur = 0; };
   g.lineCap = g.lineJoin = "round";
-  const footF = (an, he, to, fill, sole) => { g.fillStyle = fill; g.beginPath(); g.moveTo(Q[an][0], Q[an][1]); g.lineTo(Q[he][0], Q[he][1]); g.lineTo(Q[to][0], Q[to][1]); g.closePath(); g.fill(); seg(he, to, sole, 7); seg(an, he, sole, 4); };
-  const legO = () => { seg(5, 6, "rgba(160,163,172,.45)", 6); seg(6, 7, "rgba(160,163,172,.45)", 6); footF(7, 8, 9, "rgba(160,163,172,.18)", "rgba(160,163,172,.5)"); };
-  const legC = () => { seg(0, 1, "#0a84ff", 11, "#0a84ff90"); seg(1, 2, "#64d2ff", 9, "#64d2ff80"); footF(2, 3, 4, "rgba(229,229,234,.22)", "#e5e5ea"); };
+  // piede = segmento malleolo → punta (53.3); il tallone resta solo nel calcolo dell'appoggio
+  const legO = () => { seg(5, 6, "rgba(160,163,172,.45)", 6); seg(6, 7, "rgba(160,163,172,.45)", 6); seg(7, 9, "rgba(160,163,172,.5)", 6); };
+  const legC = () => { seg(0, 1, "#0a84ff", 11, "#0a84ff90"); seg(1, 2, "#64d2ff", 9, "#64d2ff80"); seg(2, 4, "#e5e5ea", 8); g.fillStyle = "#e5e5ea"; g.beginPath(); g.arc(Q[4][0], Q[4][1], 4, 0, 2 * Math.PI); g.fill(); };
   const otherBehind = (Q[5][2] + Q[6][2]) / 2 > (Q[0][2] + Q[1][2]) / 2;
   if (otherBehind) legO();
   seg(0, 5, "rgba(255,255,255,.35)", 5); // bacino
@@ -2055,7 +2055,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
     g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(txt, x + 13, y + 9.5);
   };
   if (r.k != null) pill(Q[1], `gin ${Math.round(r.k)}°`, "#ffd60a");
-  if (r.af != null) pill(Q[2], `cav ${Math.round(r.af)}°`, "#64d2ff");
+  if (r.a != null) pill(Q[2], `cav ${Math.round(r.a)}°`, "#64d2ff");
   const g0 = taMed(R.slice(0, Math.round(0.5 * a.fps)).map(q => q.ty)), up = r.ty != null && g0 != null ? (g0 - r.ty) * (a.cmPx || 0.3) : null;
   if (up != null && up >= 2.5) pill([sc[0], sc[1] + 18], `punta su ${Math.round(up)} cm`, "#ff375f");
   if (out) return;
@@ -2072,12 +2072,12 @@ function taChart() {
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
   const R = a.rows, n = R.length, L = 40, Rt = 16, T = 40, B = 22;
-  const vals = R.flatMap(r => [r.k, r.af]).filter(v => v != null);
+  const vals = R.flatMap(r => [r.k, r.a]).filter(v => v != null);
   if (!vals.length) return;
   const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
   const X = i => L + (W - L - Rt) * (n > 1 ? i / (n - 1) : 0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   c._geo = { x0: L, pw: W - L - Rt, n };
-  const SER = [["k", "#ffd60a", 0, "Ginocchio"], ["af", "#64d2ff", 6, "Caviglia (tibia-piede)"]];
+  const SER = [["k", "#ffd60a", 0, "Ginocchio"], ["a", "#64d2ff", 6, "Caviglia (tibia / malleolo-punta)"]];
   // titolo e legenda
   font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Angoli", 16, 12);
   let lx = 16 + g.measureText("Angoli").width + 22; font(11);
@@ -2250,6 +2250,90 @@ taHipEl.addEventListener("click", e => {
   if (f < -0.05 || f > 1.05) return;
   taStop(); taGo(geo.w0 + Math.round(Math.max(0, Math.min(1, f)) * (geo.w1 - geo.w0)));
 });
+// Spinta (53.3, richiesta Marco: nessuna soglia, solo come si muovono): ginocchio e caviglia (tibia / malleolo-punta) dall'inizio allo stacco
+function taSpinta(a) {
+  const R = a.rows, e = a.ev, n = R.length; if (e.stc == null) return null;
+  const i0 = e.ini ?? Math.max(0, e.stc - Math.round(0.5 * a.fps)), is = e.stc;
+  let ik = null; for (let i = i0; i <= is; i++) if (R[i]?.k != null && (ik == null || R[i].k > R[ik].k)) ik = i;
+  const at = i => i == null ? null : R[i]?.a ?? null, kt = i => i == null ? null : R[i]?.k ?? null;
+  const ap = at(i0) != null && at(is) != null ? at(is) - at(i0) : null, apk = at(i0) != null && at(ik) != null ? at(ik) - at(i0) : null;
+  return { i0, ik, is, k0: kt(i0), a0: at(i0), kk: kt(ik), ak: at(ik), ks: kt(is), as: at(is), ap, apk, dms: ik == null ? null : Math.round((R[is].t - R[ik].t) * 1000),
+    w0: Math.max(0, i0 - Math.round(0.15 * a.fps)), w1: Math.min(n - 1, is + Math.round(0.08 * a.fps)) };
+}
+const taPushEl = document.getElementById("taPush");
+function taPush() {
+  const a = taCur?.ana; if (!a) return;
+  const c = taPushEl, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  const R = a.rows, sp = taSpinta(a);
+  font(12); g.textBaseline = "top"; g.textAlign = "left";
+  if (!sp) { g.fillStyle = "#8b8d94"; g.fillText("Spinta: serve lo stacco", 16, 16); return; }
+  const { w0, w1 } = sp, deg = v => v == null ? "--" : String(Math.round(v)), sg = v => v == null ? "--" : (v >= 0 ? "+" : "−") + Math.abs(Math.round(v));
+  const side = W > 560 ? 210 : 0, L = 40, T = 40, B = 26, pw = W - L - 16 - side - (side ? 14 : 0), x0 = L;
+  const vals = []; for (let i = w0; i <= w1; i++) for (const k of ["k", "a"]) if (R[i]?.[k] != null) vals.push(R[i][k]);
+  if (!vals.length) return;
+  const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
+  const X = i => x0 + pw * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  c._geo = { x0, pw, w0, w1 };
+  font(13, 600); g.fillStyle = "#f2f2f7"; g.fillText("Spinta", 16, 12);
+  font(11); g.fillStyle = "#8b8d94"; g.fillText("ginocchio e caviglia dall'inizio allo stacco", 16 + g.measureText("Spinta ").width + 26, 14);
+  g.textAlign = "right"; g.textBaseline = "middle"; font(10);
+  for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) {
+    g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x0 + pw, Y(v)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#6e7079"; g.fillText(String(v), x0 - 8, Y(v));
+  }
+  // fascia della spinta
+  g.fillStyle = "rgba(255,255,255,.035)"; g.fillRect(X(sp.i0), T - 6, X(sp.is) - X(sp.i0), H - T - B + 6);
+  const near = sp.ik != null && Math.abs(X(sp.ik) - X(sp.is)) < 90;
+  for (const [i, l] of [[sp.i0, "Inizio"], [near ? null : sp.ik, "Ginocchio max"], [sp.is, near ? "Stacco · ginocchio max" : "Stacco"]]) {
+    if (i == null) continue; const x = X(i);
+    g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x, T - 2); g.lineTo(x, H - B); g.stroke(); g.setLineDash([]);
+    font(10, 600); const tw = g.measureText(l).width + 12, lx = Math.max(x0, Math.min(x0 + pw - tw, x - tw / 2));
+    g.fillStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.roundRect(lx, H - B + 4, tw, 18, 9); g.fill();
+    g.fillStyle = "#c7c7cc"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, lx + 6, H - B + 13.5);
+  }
+  g.lineCap = g.lineJoin = "round";
+  for (const [k, col] of [["k", "#ffd60a"], ["a", "#64d2ff"]]) {
+    const P = []; for (let i = w0; i <= w1; i++) if (R[i]?.[k] != null) P.push([X(i), Y(R[i][k])]);
+    if (P.length < 2) continue;
+    g.beginPath(); g.moveTo(...P[0]); for (let j = 1; j < P.length - 1; j++) g.quadraticCurveTo(P[j][0], P[j][1], (P[j][0] + P[j + 1][0]) / 2, (P[j][1] + P[j + 1][1]) / 2); g.lineTo(...P[P.length - 1]);
+    g.strokeStyle = col; g.lineWidth = 3.5; g.shadowColor = col + "80"; g.shadowBlur = 8; g.stroke(); g.shadowBlur = 0;
+    for (const i of [sp.i0, sp.ik, sp.is]) { const v = i == null ? null : R[i]?.[k]; if (v == null) continue; g.beginPath(); g.arc(X(i), Y(v), 5.5, 0, 2 * Math.PI); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke(); }
+  }
+  // legenda
+  font(10, 600); g.textBaseline = "middle"; g.textAlign = "left"; let lxx = x0 + 4;
+  for (const [col, l] of [["#ffd60a", "Ginocchio"], ["#64d2ff", "Caviglia (tibia / malleolo-punta)"]]) { g.fillStyle = col; g.beginPath(); g.arc(lxx + 4, T - 18 + 22, 4, 0, 2 * Math.PI); g.fill(); g.fillStyle = "#c7c7cc"; g.fillText(l, lxx + 12, T + 4); lxx += g.measureText(l).width + 30; }
+  if (taIdx >= w0 && taIdx <= w1) { g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(taIdx), T - 2); g.lineTo(X(taIdx), H - B); g.stroke(); }
+  const cards = [
+    ["#64d2ff", "Caviglia: inizio → stacco", `${deg(sp.a0)}° → ${deg(sp.as)}°`, ""],
+    ["#64d2ff", "Apertura caviglia (stacco − inizio)", sg(sp.ap), "°"],
+    ["#ffd60a", "Ginocchio max", `${deg(sp.kk)}°`, sp.dms != null ? `${sp.dms} ms prima dello stacco` : ""],
+    ["#64d2ff", "Caviglia al ginocchio max", `${deg(sp.ak)}°`, `${sg(sp.apk)}° dall'inizio`],
+  ];
+  if (side) {
+    let y = T - 4; const sx = W - side;
+    for (const [col, nome, v, u] of cards) {
+      g.fillStyle = "rgba(255,255,255,.04)"; g.beginPath(); g.roundRect(sx, y, side - 16, 58, 10); g.fill();
+      g.fillStyle = col; g.beginPath(); g.roundRect(sx, y + 12, 3, 34, 2); g.fill();
+      font(10); g.fillStyle = "#8b8d94"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText(nome, sx + 14, y + 9);
+      font(18, 600); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
+      font(10); g.fillStyle = "#8b8d94"; if (u.length < 3) g.fillText(u, sx + 17 + vw, y + 29); else g.fillText(u, sx + 14, y + 44);
+      y += 66;
+    }
+  } else {
+    font(10, 600); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
+    for (const [col, nome, v, u] of cards.slice(0, 2)) { const t = `${nome.split(" (")[0]} ${v}${u.length < 3 ? u : ""}`; g.fillStyle = col; g.fillText(t, x, 28); x += g.measureText(t).width + 14; }
+  }
+}
+taPushEl.addEventListener("click", e => {
+  const a = taCur?.ana, geo = taPushEl._geo; if (!a || !geo) return;
+  const r = taPushEl.getBoundingClientRect(), f = (e.clientX - r.left - geo.x0) / geo.pw;
+  if (f < -0.05 || f > 1.05) return;
+  taStop(); taGo(geo.w0 + Math.round(Math.max(0, Math.min(1, f)) * (geo.w1 - geo.w0)));
+});
 async function taGo(i) {
   if (!taCur?.ana) return;
   taIdx = Math.max(0, Math.min(taCur.ana.rows.length - 1, i));
@@ -2270,7 +2354,7 @@ function taRenderEv() {
     ["#ff9f0a", "Ammortizzazione", u(r.ammort_ms, "ms")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]];
   const html = (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi">${kpi.map(([c, l, v]) => `<div style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
   const tab = `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th><th>Tempo</th></tr>` +
-    TA_EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "af")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
+    TA_EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
   const rb = document.getElementById("taRes"), tb = document.getElementById("taTabBox");
   if (rb._h !== html) { rb.innerHTML = html; rb._h = html; } // niente ridisegno se non cambia (il play chiama ogni frame)
   if (tb._h !== tab) { tb.innerHTML = tab; tb._h = tab; }
@@ -2399,9 +2483,9 @@ async function taPdf() {
   // grafici con il cursore sullo stacco
   await taGo(ev.stc ?? keep);
   const grab = el => { const c = document.createElement("canvas"); c.width = el.width; c.height = el.height; c.getContext("2d").drawImage(el, 0, 0); return c; };
-  const hid = [taChartEl, document.getElementById("taHip")].filter(el => el.classList.contains("hidden"));
-  hid.forEach(el => el.classList.remove("hidden")); taChart(); taHip();
-  const chA = grab(taChartEl), chH = grab(document.getElementById("taHip"));
+  const hid = [taChartEl, document.getElementById("taHip"), taPushEl].filter(el => el.classList.contains("hidden"));
+  hid.forEach(el => el.classList.remove("hidden")); taChart(); taHip(); taPush();
+  const chA = grab(taChartEl), chH = grab(document.getElementById("taHip")), chP = grab(taPushEl);
   hid.forEach(el => el.classList.add("hidden"));
   await taGo(keep);
 
@@ -2452,24 +2536,25 @@ async function taPdf() {
     if (s.d3.width) { tile(g1, x, y + vh + 10, slotW, 250, 16); g1.save(); g1.beginPath(); g1.roundRect(x, y + vh + 10, slotW, 250, 16); g1.clip(); fit(g1, s.d3, x, y + vh + 10, slotW, 250); g1.restore(); }
     const yy = y + vh + 10 + 250 + 30;
     txt(g1, tS(s.i), x + 2, yy, 15, MUT, 600);
-    txt(g1, `gin ${deg(s.i, "k")}`, x + 2, yy + 26, 17, INK, 700); txt(g1, `cav ${deg(s.i, "af")}`, x + slotW - 2, yy + 26, 17, INK, 700, "right");
+    txt(g1, `gin ${deg(s.i, "k")}`, x + 2, yy + 26, 17, INK, 700); txt(g1, `cav ${deg(s.i, "a")}`, x + slotW - 2, yy + 26, 17, INK, 700, "right");
   });
   y += vh + 10 + 250 + 140;
   // tabella
-  section(g1, "Angoli agli eventi", "caviglia = tibia rispetto alla pianta del piede", y); y += 28;
+  section(g1, "Angoli agli eventi", "caviglia = tibia rispetto al segmento malleolo → punta", y); y += 28;
   const cols = ["Evento", "Ginocchio", "Anca", "Caviglia", "Tronco", "Tempo"], cwT = (PW - 2 * M) / cols.length;
   cols.forEach((h, j) => caps(g1, h, M + j * cwT + (j ? cwT - 10 : 0), y + 22, 12, SUB, j ? "right" : "left"));
   TA_EV.forEach(([k, l], i) => {
     const yy = y + 40 + 50 * i; g1.fillStyle = LINE; g1.fillRect(M, yy, PW - 2 * M, 1.5);
-    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "af"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + j * cwT + (j ? cwT - 10 : 0), yy + 33, 19, j ? INK : MUT, j ? 650 : 500, j ? "right" : "left"));
+    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "a"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + j * cwT + (j ? cwT - 10 : 0), yy + 33, 19, j ? INK : MUT, j ? 650 : 500, j ? "right" : "left"));
   });
 
   // pagina 2
   const [c2, g2] = white(); top(g2, 2);
   let y2 = 150;
-  const chart = (src, title, sub) => { section(g2, title, sub, y2); y2 += 22; const h = Math.round((PW - 2 * M) * src.height / src.width);
-    tile(g2, M, y2, PW - 2 * M, h + 20, 22); g2.save(); g2.beginPath(); g2.roundRect(M, y2, PW - 2 * M, h + 20, 22); g2.clip(); g2.drawImage(src, M, y2 + 10, PW - 2 * M, h); g2.restore(); y2 += h + 20 + 70; };
+  const chart = (src, title, sub) => { section(g2, title, sub, y2); y2 += 22; const h = Math.min(285, Math.round((PW - 2 * M) * src.height / src.width)), w = Math.min(PW - 2 * M, Math.round(h * src.width / src.height));
+    tile(g2, M, y2, PW - 2 * M, h + 20, 22); g2.save(); g2.beginPath(); g2.roundRect(M, y2, PW - 2 * M, h + 20, 22); g2.clip(); g2.drawImage(src, M + (PW - 2 * M - w) / 2, y2 + 10, w, h); g2.restore(); y2 += h + 20 + 56; };
   chart(chA, "Angoli frame per frame", "ginocchio e caviglia, linea = stacco");
+  chart(chP, "Spinta", "ginocchio e caviglia dall'inizio allo stacco");
   chart(chH, "Anca (trocantere)", "spostamento verticale, pendenza di salita e discesa");
   section(g2, "Metodo", null, y2); y2 += 34;
   const note = [
@@ -2477,11 +2562,11 @@ async function taPdf() {
     ["Altezza", "g · tempo di volo² / 8. Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo)."],
     ["Scala", "Centimetri dalla tibia misurata dell'atleta. Frame non affidabili scartati e stimati."],
     ["Spinta", "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana."],
-    ["Caviglia", "Angolo tra tibia e pianta del piede (tallone → punta): 90° = piede ad angolo retto."],
-    ["Gamba 3D", "Profondità stimata dal modello con una sola camera; piede piatto quando tallone e punta sono a terra."],
+    ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
+    ["Gamba 3D", "Profondità stimata dal modello con una sola camera; piede = segmento malleolo → punta, appoggiato al suolo quando la punta è a terra."],
   ];
-  note.forEach(([h, s], k) => { const x = M + (k % 2) * ((PW - 2 * M) / 2 + 10), yy = y2 + Math.floor(k / 2) * 96, w = (PW - 2 * M) / 2 - 10;
-    softc(g2, x, yy, w, 82, 14); caps(g2, h, x + 20, yy + 30, 12, RED);
+  note.forEach(([h, s], k) => { const w = (PW - 2 * M - 40) / 3, x = M + (k % 3) * (w + 20), yy = y2 + Math.floor(k / 3) * 128;
+    softc(g2, x, yy, w, 114, 14); caps(g2, h, x + 20, yy + 30, 12, RED);
     font(g2, 15); const words = s.split(" "); let line = "", ly = yy + 54; for (const wd of words) { if (g2.measureText(line + wd).width > w - 40) { txt(g2, line.trim(), x + 20, ly, 15, INK); line = ""; ly += 20; } line += wd + " "; } txt(g2, line.trim(), x + 20, ly, 15, INK); });
   g2.fillStyle = LINE; g2.fillRect(M, PH - 80, PW - 2 * M, 2);
   txt(g2, `Squat Angle Trainer ${BUILD}  ·  generato il ${new Date().toLocaleString("it-IT")}  ·  documento interno`, M, PH - 46, 14, SUB);
