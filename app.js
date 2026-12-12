@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "53.1";
+const BUILD = "53.2";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1847,9 +1847,26 @@ function taResults(ana) {
     ginocchio_min_amm: kMin,
   };
 }
+// Esito (53.2): lo decide l'analisi del video, non la camera dal vivo (il ginocchio dal vivo è rumoroso).
+// Valida = volo trovato e (SJ) l'anca non scende di 1 cm o più nei 0,3 s prima della spinta. L'esito dal vivo resta in live_valida / live_motivo.
+function taEsito(p) {
+  const a = p.ana; if (!a?.ev) return;
+  if (!("live_valida" in p)) { p.live_valida = p.valida; p.live_motivo = p.motivo ?? null; }
+  let ok = true, mot = null;
+  if (a.ev.stc == null || a.ev.att == null) { ok = false; mot = "Volo non trovato nel video"; }
+  else if (p.tipo !== "CMJ") { const c = taCm(a); if (c && c.cm >= 1) { ok = false; mot = `Contromovimento: l'anca scende di ${String(c.cm).replace(".", ",")} cm prima della spinta`; } }
+  p.valida = ok; p.motivo = mot;
+}
 async function taSaveAna(prova) {
   const ana = prova.ana;
-  await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { g.result.ana = ana; st.put(g.result); } }; });
+  await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { Object.assign(g.result, { ana, valida: prova.valida, motivo: prova.motivo, live_valida: prova.live_valida, live_motivo: prova.live_motivo }); st.put(g.result); } }; });
+}
+function taHeadRender(prova) {
+  const dt = new Date(prova.ts), esc = v => String(v ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  const live = "live_valida" in prova && prova.live_valida !== prova.valida ? `<br><span style="opacity:.7">dal vivo: ${prova.live_valida ? "valida" : "non valida"}${prova.live_motivo ? " (" + esc(prova.live_motivo) + ")" : ""}</span>` : "";
+  document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +
+    `<span class="pill ${prova.valida ? "ok" : "ko"}">${prova.valida ? "Valida" : "Non valida"}</span>` +
+    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>tibia ${prova.tibia_cm ?? "--"} cm · arto ${prova.arto_cm ?? "--"} cm${!prova.valida && prova.motivo ? "<br>" + esc(prova.motivo) : ""}${live}</div>`;
 }
 
 // Giorno mostrato nell'elenco delle prove (53.1): oggi di base, menu con tutti i giorni dell'atleta che hanno prove
@@ -1885,10 +1902,7 @@ async function taLoad(id) {
   if (!prova) return;
   taCur = prova;
   document.getElementById("taTitle").textContent = "Report salto";
-  const dt = new Date(prova.ts), esc = v => String(v ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-  document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +
-    `<span class="pill ${prova.valida ? "ok" : "ko"}">${prova.valida ? "Valida" : "Non valida"}</span>` +
-    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>tibia ${prova.tibia_cm ?? "--"} cm · arto ${prova.arto_cm ?? "--"} cm${!prova.valida && prova.motivo ? "<br>" + esc(prova.motivo) : ""}</div>`;
+  taHeadRender(prova);
   for (const id of ["taRes", "taTabBox", "taEv"]) document.getElementById(id)._h = null;
   const busy = document.getElementById("taBusy");
   for (const id of ["taRes", "taTabBox", "taEv"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
@@ -1899,8 +1913,9 @@ async function taLoad(id) {
     if (!prova.ana?.rows || prova.ana.v !== TA_V) { // prova mai analizzata o analizzata con la versione vecchia
       const ana = await taAnalyze(prova);
       ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana);
-      prova.ana = ana; await taSaveAna(prova); taRenderList(id);
-    }
+      prova.ana = ana; taEsito(prova); await taSaveAna(prova); taRenderList(id);
+    } else if (!("live_valida" in prova)) { taEsito(prova); await taSaveAna(prova); taRenderList(id); } // prove già analizzate: esito dal video una volta
+    taHeadRender(prova);
   } catch (e) { busy.textContent = `Errore: ${e.message || e}`; return; }
   busy.classList.add("hidden");
   taSlider.max = prova.ana.rows.length - 1;
@@ -1962,15 +1977,32 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   const ks = taCur.tibia_cm && wTib ? taCur.tibia_cm / 100 / wTib : 1;
   const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), gT = taMed(first.map(q => q.ty)), gH = taMed(first.map(q => q.p?.[4]?.[1]).filter(v => v != null));
   let floorY = null;
+  // piede a misura fissa (53.2): lunghezze tallone e pianta = mediana della prova; direzione dal video (lato camera), lisciata ±2 frame
+  const RI = new Map(R.map((r, i) => [r, i])), d3 = (w, i, j) => Math.hypot(w[3 * i] - w[3 * j], w[3 * i + 1] - w[3 * j + 1], w[3 * i + 2] - w[3 * j + 2]);
+  const WR = R.filter(r => r.w), FL = [[2, 3], [3, 4], [7, 8], [8, 9]].map(([i, j]) => (taMed(WR.map(r => d3(r.w, i, j))) || 0.05) * ks);
+  const un = v => { const n = Math.hypot(...v); return n ? v.map(x => x / n) : null; };
+  const raw2 = R.map(r => { const p = r.p; return p?.[3] && p[4] && p[5] ? [un([p[4][0] - p[3][0], p[4][1] - p[3][1]]), un([p[5][0] - p[4][0], p[5][1] - p[4][1]])] : null; });
+  const F2 = raw2.map((_, i) => { const acc = [[0, 0], [0, 0]]; let n = 0; for (let j = i - 2; j <= i + 2; j++) { const q = raw2[j]; if (!q?.[0] || !q[1]) continue; n++; for (const k of [0, 1]) { acc[k][0] += q[k][0]; acc[k][1] += q[k][1]; } } return n ? acc.map(un) : null; });
+  const footFix = (P, i) => {
+    for (const [an, he, to, L0, L1, cam] of [[2, 3, 4, FL[0], FL[1], true], [7, 8, 9, FL[2], FL[3], false]]) {
+      const mh = un([0, 1, 2].map(k => P[he][k] - P[an][k])), mt = un([0, 1, 2].map(k => P[to][k] - P[he][k])); if (!mh || !mt) continue;
+      let dh = mh, dt = mt; const f = cam ? F2[i] : null;
+      if (f) { const zh = Math.max(-.5, Math.min(.5, mh[2])), zt = Math.max(-.5, Math.min(.5, mt[2])), sh = Math.sqrt(1 - zh * zh), st = Math.sqrt(1 - zt * zt); dh = [f[0][0] * sh, f[0][1] * sh, zh]; dt = [f[1][0] * st, f[1][1] * st, zt]; }
+      P[he] = P[an].map((v, k) => v + L0 * dh[k]); P[to] = P[he].map((v, k) => v + L1 * dt[k]); P[to]._d = dt; P[to]._L = L1;
+    }
+  };
   const pose = r => {
     if (!r?.w) return null;
     const dy = r.hy != null ? (r.hy - hy0) * m : 0, dx = r.p?.[1] ? (r.p[1][0] - hx0) * m : 0;
     const P = Array.from({ length: 10 }, (_, j) => [r.w[3 * j] * ks + dx, r.w[3 * j + 1] * ks + dy, r.w[3 * j + 2] * ks]);
+    footFix(P, RI.get(r));
     if (floorY != null) { // appoggio (53.0): tallone e punta a terra = pianta parallela al suolo; solo punta a terra = ruota sulle dita; mai sotto il suolo
       const tUp = r.ty != null && gT != null ? (gT - r.ty) * cmx : 99, hUp = r.p?.[4] && gH != null ? (gH - r.p[4][1]) * cmx : 99;
       for (const [he, to] of [[3, 4], [8, 9]]) {
-        if (tUp < 2.5) P[to][1] = floorY;
-        if (tUp < 2.5 && hUp < 2.5) P[he][1] = floorY;
+        const d = P[to]._d, L = P[to]._L;
+        if (tUp < 2.5 && hUp < 2.5 && d) { // pianta a terra: tallone a terra e punta alla stessa lunghezza, parallela al suolo
+          P[he][1] = floorY; const h = un([d[0], 0, d[2]]) || [1, 0, 0]; P[to] = [P[he][0] + L * h[0], floorY, P[he][2] + L * h[2]];
+        } else if (tUp < 2.5) P[to][1] = floorY;
         for (const j of [he, to, he - 1]) P[j][1] = Math.min(P[j][1], floorY);
       }
     }
@@ -2246,7 +2278,7 @@ function taRenderEv() {
 document.getElementById("taEv").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !taCur?.ana) return;
   if (b.id === "taMove") {
-    taCur.ana.ev[taSel] = taIdx; taCur.ana.res = taResults(taCur.ana);
+    taCur.ana.ev[taSel] = taIdx; taCur.ana.res = taResults(taCur.ana); taEsito(taCur); taHeadRender(taCur);
     await taSaveAna(taCur); taRenderEv(); taRenderList(taCur.client_id); return;
   }
   taSel = b.dataset.k; const i = taCur.ana.ev[taSel];
