@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "53.3";
+const BUILD = "53.4";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1516,8 +1516,8 @@ function tlSet(cls, txt) { tlBox.className = "tlBox " + cls; tlTxt.textContent =
 function tlFmt(v) { return v == null ? "--" : `${Math.round(v)}°`; }
 function tlEsito(ok, txt) {
   tl.state = "esito"; tlSave(ok, ok ? null : txt);
-  tlBig.textContent = ok ? "VALIDA" : "NON VALIDA"; tlBig.className = ok ? "ok" : "ko";
-  tlSet(ok ? "green" : "red", txt);
+  tlBig.textContent = "SALVATA"; tlBig.className = "ok sv"; // 53.4: niente più VALIDA / NON VALIDA (Marco), l'esito resta solo nei dati
+  tlSet("green", txt);
   tlNew.classList.remove("hidden");
 }
 
@@ -1863,10 +1863,8 @@ async function taSaveAna(prova) {
 }
 function taHeadRender(prova) {
   const dt = new Date(prova.ts), esc = v => String(v ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-  const live = "live_valida" in prova && prova.live_valida !== prova.valida ? `<br><span style="opacity:.7">dal vivo: ${prova.live_valida ? "valida" : "non valida"}${prova.live_motivo ? " (" + esc(prova.live_motivo) + ")" : ""}</span>` : "";
   document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +
-    `<span class="pill ${prova.valida ? "ok" : "ko"}">${prova.valida ? "Valida" : "Non valida"}</span>` +
-    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>tibia ${prova.tibia_cm ?? "--"} cm · arto ${prova.arto_cm ?? "--"} cm${!prova.valida && prova.motivo ? "<br>" + esc(prova.motivo) : ""}${live}</div>`;
+    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>tibia ${prova.tibia_cm ?? "--"} cm · arto ${prova.arto_cm ?? "--"} cm</div>`;
 }
 
 // Giorno mostrato nell'elenco delle prove (53.1): oggi di base, menu con tutti i giorni dell'atleta che hanno prove
@@ -1890,7 +1888,7 @@ async function taRenderList(sel) {
     const b = document.createElement("button");
     const h = p.ana?.res?.altezza_cm;
     b.className = "taItem" + (p.client_id === sel ? " on" : "") + (p.scartata ? " scart" : "");
-    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${p.tipo === "CMJ" ? "CMJ" : "SJ " + p.ang_obiettivo + "°"}<small>${p.scartata ? "scartata" : p.valida ? "valida" : "NON valida"}${h != null ? " · " + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
+    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${p.tipo === "CMJ" ? "CMJ" : "SJ " + p.ang_obiettivo + "°"}<small>${p.scartata ? "scartata" : ""}${h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
     b.addEventListener("click", () => taLoad(p.client_id));
     box.appendChild(b);
   });
@@ -2506,10 +2504,6 @@ async function taPdf() {
   caps(g1, `Report salto · ${p.tipo === "CMJ" ? "CMJ" : "Squat jump " + p.ang_obiettivo + "°"}`, M, 140, 16, RED);
   txt(g1, p.atleta || "Atleta", M, 206, 62, INK, 800);
   txt(g1, `Lato ${p.lato === "DX" ? "destro" : "sinistro"}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  tibia ${p.tibia_cm ?? "--"} cm  ·  arto ${p.arto_cm ?? "--"} cm`, M, 248, 20, MUT);
-  { const s = p.valida ? "Valida" : "Non valida"; font(g1, 18, 700); const w = g1.measureText(s).width + 40;
-    g1.fillStyle = p.valida ? "#e7f8ec" : "#fdecec"; g1.beginPath(); g1.roundRect(PW - M - w, 168, w, 40, 20); g1.fill();
-    txt(g1, s, PW - M - w / 2, 194, 18, p.valida ? "#15803d" : "#b91c1c", 700, "center");
-    if (!p.valida && p.motivo) txt(g1, p.motivo, PW - M, 236, 15, MUT, 500, "right"); }
   // numeri: altezza grande in scuro + 4 schede chiare
   const ky = 288, kh = 250, bw = 440;
   tile(g1, M, ky, bw, kh, 22);

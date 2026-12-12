@@ -351,3 +351,4 @@ html, body { height: 100%; background: #000; color: #fff; font-family: -apple-sy
 .taDay { width: 100%; flex: none; font: 600 15px -apple-system, system-ui, sans-serif; color: #fff; background: #1a1b1f; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 12px; }
 
 #taPush { flex: none; width: 100%; height: 320px; background: #141518; border-radius: 12px; margin-top: 8px; touch-action: manipulation; }
+#tlBig.sv { font-size: 120px; }
