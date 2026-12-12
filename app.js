@@ -72,7 +72,7 @@ if ("serviceWorker" in navigator) {
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
 // dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "53";
+const BUILD = "53.1";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1852,14 +1852,23 @@ async function taSaveAna(prova) {
   await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { g.result.ana = ana; st.put(g.result); } }; });
 }
 
+// Giorno mostrato nell'elenco delle prove (53.1): oggi di base, menu con tutti i giorni dell'atleta che hanno prove
+let taDay = new Date().toDateString(), taDays = [];
 async function taList() {
   const all = testAthlete ? await tdbTx("readonly", st => st.index("atleta").getAll(testAthlete.id)).catch(() => []) : [];
-  return (all || []).filter(p => taSameDay(p.ts)).sort((a, b) => a.ts < b.ts ? -1 : 1);
+  const cnt = {}; for (const p of all || []) { const d = new Date(p.ts).toDateString(); cnt[d] = (cnt[d] || 0) + 1; }
+  taDays = Object.keys(cnt).sort((a, b) => new Date(b) - new Date(a)).map(d => [d, cnt[d]]);
+  return (all || []).filter(p => new Date(p.ts).toDateString() === taDay).sort((a, b) => a.ts < b.ts ? -1 : 1);
 }
 async function taRenderList(sel) {
   const list = await taList(), box = document.getElementById("taList");
   box.innerHTML = "";
-  if (!list.length) { box.innerHTML = "<p class='taEmpty'>Nessuna prova oggi</p>"; return list; }
+  const oggi = new Date().toDateString(), days = taDays.some(([d]) => d === oggi) ? taDays : [[oggi, 0], ...taDays];
+  const dsel = document.createElement("select"); dsel.className = "taDay";
+  dsel.innerHTML = days.map(([d, n]) => `<option value="${d}"${d === taDay ? " selected" : ""}>${d === oggi ? "Oggi" : new Date(d).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short", year: "2-digit" })} · ${n} ${n === 1 ? "prova" : "prove"}</option>`).join("");
+  dsel.addEventListener("change", async () => { taDay = dsel.value; const l = await taRenderList(null); if (l.length) taLoad(l[l.length - 1].client_id); });
+  box.appendChild(dsel);
+  if (!list.length) { box.insertAdjacentHTML("beforeend", `<p class='taEmpty'>Nessuna prova ${taDay === oggi ? "oggi" : "in questo giorno"}</p>`); return list; }
   list.forEach((p, i) => {
     const b = document.createElement("button");
     const h = p.ana?.res?.altezza_cm;
@@ -2277,9 +2286,11 @@ document.querySelector(".taSpd").addEventListener("click", e => {
 document.getElementById("tlProve").addEventListener("click", async () => {
   if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
   taOpen = true; taOv.classList.remove("hidden");
-  const list = await taRenderList(null);
+  taDay = new Date().toDateString();
+  let list = await taRenderList(null);
+  if (!list.length && taDays.length) { taDay = taDays[0][0]; list = await taRenderList(null); } // oggi niente: ultimo giorno con prove
   if (list.length) taLoad(list[list.length - 1].client_id);
-  else { document.getElementById("taTitle").textContent = "Prove di oggi"; document.getElementById("taBusy").classList.add("hidden"); }
+  else { document.getElementById("taTitle").textContent = "Prove"; document.getElementById("taBusy").classList.add("hidden"); }
 });
 // Esporta la prova aperta: video + CSV frame per frame + JSON completo (condivisione iOS → File / AirDrop / chat)
 document.getElementById("taExp").addEventListener("click", async () => {
