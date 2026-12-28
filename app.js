@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.13";
+const BUILD = "54.14";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -3243,7 +3243,8 @@ document.getElementById("taClose").addEventListener("click", taChiudi);
 function taChiudi() {
   taStop(); taOpen = false; taCur = null; taOv.classList.add("hidden");
   if (taVid) { taVid.removeAttribute("src"); taVid.load(); } if (taUrl) { URL.revokeObjectURL(taUrl); taUrl = null; }
-  if (tgOpen) tgRender(); // aperta dalla tabella della giornata: si torna lì
+  if (sqOpen) sqRender(); // aperta dalla pagina Squadra
+  else if (tgOpen) tgRender(); // aperta dalla tabella della giornata: si torna lì
   else if (testOn) { tlReset(); tlSavedUi(); } // si riparte dalla posizione
 }
 
@@ -3260,7 +3261,7 @@ const attesa = ms => new Promise(r => setTimeout(r, ms));
 const tgLeggi = id => tdbTx("readonly", st => st.get(id)).then(taRegole);
 
 function tgRiga(p) {
-  const a = taFatta(p) ? p.ana : null, R = a?.rows, e = a?.ev, r = { id: p.client_id, ts: p.ts, giorno: new Date(p.ts).toDateString(), atletaId: p.atleta_id, atleta: p.atleta, scartata: !!p.scartata, video: !!p.video, fatta: !!a,
+  const a = taFatta(p) ? p.ana : null, R = a?.rows, e = a?.ev, r = { id: p.client_id, ts: p.ts, giorno: new Date(p.ts).toDateString(), atletaId: p.atleta_id, atleta: p.atleta, tipo: p.tipo, sq: p.scartata ? null : sqMisure(p), cmv: conAng(p.tipo) && (taCm(p.ana?.rows ? p.ana : { rows: [], ev: {} })?.cm ?? 0) >= 1, dubbio: !!p.ana?.warn, scartata: !!p.scartata, video: !!p.video, fatta: !!a,
     salto: tipoTxt(p.tipo, p.ang_obiettivo) + (p.box_cm ? ` · ${p.box_cm} cm` : "") + (unaGamba(p.tipo) ? ` ${p.lato.toLowerCase()}` : "") };
   if (!a) return r;
   let gin = null; // ginocchio più piegato prima dello stacco (dal contatto o dall'inizio)
@@ -3307,7 +3308,7 @@ async function bgLoop() {
   if (!bg.on) return;
   const { fatte, ko } = bg; tgStop();
   toast(`${fatte} ${fatte === 1 ? "prova analizzata" : "prove analizzate"}${ko ? `, ${ko} non ${ko === 1 ? "riuscita" : "riuscite"}` : ""}`, tgOpen ? {} : { btn: "Apri", on: () => tgApri(false), ms: 8000 });
-  if (tgOpen) tgRender();
+  if (tgOpen) tgRender(); if (sqOpen) sqRender();
 }
 function tgStatoUi() { // pulsanti "Analizza tutto" e barra della giornata
   const n = Math.min(bg.fatte + bg.ko + 1, bg.tot), t = bg.on ? `Analisi ${n} di ${bg.tot}` : "Analizza tutto";
@@ -3333,7 +3334,7 @@ async function tgRender() {
 async function tgApri(avvia) { // avvia = parte subito con le prove del giorno
   if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
   if (!tgOpen) tgDay = taOpen ? taDay : new Date().toDateString();
-  if (taOpen) taChiudi();
+  if (taOpen) taChiudi(); if (sqOpen) sqChiudi();
   tgOpen = true; $("tgOv").classList.remove("hidden");
   if (avvia && !bg.on) await tgStart();
   await tgRender();
@@ -3364,6 +3365,145 @@ $("tgBox").addEventListener("click", e => {
   const id = e.target.closest("tr[data-id]")?.dataset.id, r = id && tgRighe.get(id); if (!r) return;
   taAth = { id: r.atletaId, cognome: r.atleta }; taApriElenco(id, r.giorno);
 });
+
+// ---------- TEST · Squadra: ultima prova di ogni giocatore, tutti insieme (54.14) ----------
+// Un salto alla volta, perché gli angoli di salti diversi non si confrontano. Per ogni giocatore: l'ultima prova analizzata e non scartata di quel salto.
+let sqOpen = false, sqSalto = null, sqSel = null, sqD = null;
+const sqMed3 = x => x.map((_, i) => taMed(x.slice(Math.max(0, i - 1), i + 2))); // mediana di 3 frame
+function sqMisure(p) { // misure di una prova; altezza, ginocchio, apertura della caviglia e atterraggio sono gli stessi numeri del report
+  const a = p.ana, e = a?.ev; if (!a?.rows || a.v !== TA_V || a.reg !== TA_REGOLE || e.stc == null || e.att == null) return null;
+  const R = a.rows, S = e.stc, A = e.att, fine = e.amm ?? Math.min(R.length - 1, A + Math.round(0.4 * a.fps)), da = e.con ?? e.ini ?? Math.max(0, S - Math.round(0.5 * a.fps));
+  const cerca = (k, i0, i1, segno) => { let b = null; for (let i = Math.max(0, i0); i <= i1; i++) if (R[i][k] != null && (b == null || segno * R[i][k] > segno * R[b][k])) b = i; return b; };
+  const posa = i => i == null ? null : { k: R[i].k, h: R[i].h, tr: R[i].tr, a: R[i].a }, K = cerca("k", da, S, -1), L = cerca("k", A, fine, -1), T = cerca("tr", A, fine, 1);
+  const i0 = conAng(p.tipo) ? Math.max(0, da - Math.round(0.25 * a.fps)) : da, mk = sqMed3(R.map(r => r.k)), mh = sqMed3(R.map(r => r.h)); let Q = null, B = null; // Q = ginocchio più piegato, B = anca più bassa; nell'SJ si cerca anche nel quarto di secondo prima della spinta
+  for (let i = i0; i <= S; i++) { if (mk[i] != null && (Q == null || mk[i] < mk[Q])) Q = i; if (R[i].hy != null && (B == null || R[i].hy > R[B].hy)) B = i; }
+  const tt = Q == null || mh[Q] == null ? null : mk[Q] - mh[Q]; // tronco meno tibia, dalla verticale = ginocchio meno anca
+  const pts = []; if (B != null && a.cmPx) for (let i = B; i <= S; i++) if (R[i].hy != null) pts.push([R[i].t, -R[i].hy * a.cmPx / 100]);
+  return { basso: posa(K), stacco: posa(S), atterra: posa(L), h: a.res?.altezza_cm ?? null, vel: pts.length > 2 ? taFit(pts).p : null, gin: K == null ? null : R[K].k, tt, cav: taSpinta(a)?.ap ?? null,
+    hS: R[S].h, trS: R[S].tr, kL: a.res?.ginocchio_min_amm ?? null, trL: T == null ? null : R[T].tr };
+}
+// te = errore di una singola prova [SJ, CMJ], dalle prove ripetute del 28/12/2026 (15 giocatori); null = nel CMJ non distingue i giocatori. giu / su = come si legge un valore lontano dal gruppo
+const SQ_M = [
+  { k: "h", n: "Altezza", u: "cm", d: 1, c: "v", te: [2.3, 2], giu: "Salta meno del gruppo", su: "Salta più del gruppo" },
+  { k: "vel", n: "Velocità di spinta", u: "m/s", d: 2, c: "h", te: [0.15, 0.15], giu: "Spinta più lenta", su: "Spinta più veloce" },
+  { k: "gin", n: "Ginocchio più piegato", u: "°", d: 0, c: "k", te: [4.4, 2.6], giu: "Scende di più", su: "Scende di meno" },
+  { k: "tt", n: "Tronco oltre la tibia", u: "°", d: 0, c: "t", te: [4.4, null], giu: "Tronco più dritto in spinta", su: "Tronco più avanti in spinta" },
+  { k: "cav", n: "Apertura caviglia", u: "°", d: 0, c: "a", te: [4, null], giu: "Caviglia che apre meno", su: "Caviglia che apre di più" },
+  { k: "hS", n: "Anca allo stacco", u: "°", d: 0, c: "h", te: [3.2, 3], giu: "Anca meno estesa allo stacco", su: "Anca più estesa allo stacco" },
+  { k: "trS", n: "Tronco allo stacco", u: "°", d: 0, c: "t", te: [3.3, 3.4], giu: "Tronco più dritto allo stacco", su: "Tronco più avanti allo stacco" },
+  { k: "kL", n: "Ginocchio in atterraggio", u: "°", d: 0, c: "k", te: [9.5, 9.4], giu: "Atterra più basso", su: "Atterra col ginocchio più dritto" },
+  { k: "trL", n: "Tronco in atterraggio", u: "°", d: 0, c: "t", te: [10.1, 13.4], giu: "Atterra col tronco più dritto", su: "Atterra col tronco più avanti" },
+];
+const SQ_COL = { v: "#ff4d57", k: TA_SCURO.k, h: TA_SCURO.h, a: TA_SCURO.a, t: "#d5d8e0" };
+const sqV = (m, v) => v == null ? "--" : taV(v, m.d) + (m.u === "°" ? "°" : ` ${m.u}`);
+
+async function sqDati() { // prove del salto scelto, mediana del gruppo e differenze oltre l'errore di misura
+  const finti = new Set(loadExtra().map(g => g.id)); // atleti di prova: fuori dalla squadra
+  let rosa = []; try { rosa = JSON.parse(localStorage.getItem(ROSTER_KEY)) || []; } catch {}
+  const L = (await tgCarica()).filter(r => !r.scartata && !finti.has(r.atletaId)), salti = new Map(); // dalla prova più vecchia alla più nuova: resta l'ultima
+  for (const r of L) { if (!salti.has(r.salto)) salti.set(r.salto, { tipo: r.tipo, G: new Map(), attesa: new Set() }); const s = salti.get(r.salto); if (r.sq) { s.G.set(r.atletaId, r); s.attesa.delete(r.atletaId); } else if (r.video && !r.fatta) s.attesa.add(r.atletaId); }
+  const nomi = [...salti].sort((a, b) => b[1].G.size - a[1].G.size).map(([n]) => n); if (!salti.has(sqSalto)) sqSalto = nomi[0] ?? null;
+  const s = salti.get(sqSalto); if (!s) return { nomi, R: [], M: [] };
+  const R = [...s.G.values()].map(r => { const g = rosa.find(x => x.id === r.atletaId), cog = g?.cognome || r.atleta.split(" ").slice(0, -1).join(" ") || r.atleta; return { ...r, g: { cognome: cog, foto: g?.foto }, cog, nome: cog }; }).sort((a, b) => (b.sq.h ?? 0) - (a.sq.h ?? 0));
+  for (const r of R) if (R.some(x => x !== r && x.cog === r.cog)) r.nome = `${r.cog} ${r.atleta.split(" ").pop()[0]}.`;
+  const col = conAng(s.tipo) ? 0 : s.tipo === "CMJ" || s.tipo === "CMJBL" ? 1 : null, sani = R.filter(r => !r.dubbio); // le prove da controllare non entrano nella mediana
+  const M = SQ_M.filter(m => m.te[col ?? 1] != null).map(m => { const v = sani.map(r => r.sq[m.k]).filter(x => x != null).sort((a, b) => a - b), n = v.length; return { ...m, med: n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : null, lim: col != null && n >= 5 ? 1.96 * m.te[col] : null }; });
+  for (const r of R) { r.fuori = {}; r.note = []; if (r.dubbio) continue;
+    for (const m of M) { const v = r.sq[m.k]; if (v == null || m.lim == null || Math.abs(v - m.med) <= m.lim) continue; r.fuori[m.k] = v < m.med ? -1 : 1; r.note.push({ m, t: v < m.med ? m.giu : m.su, q: Math.abs(v - m.med) / m.lim }); }
+    r.note.sort((a, b) => b.q - a.q); }
+  const tutti = new Map(L.map(r => [r.atletaId, r])), manca = [...tutti].filter(([id]) => !s.G.has(id)).map(([id, r]) => rosa.find(x => x.id === id)?.cognome || r.atleta);
+  return { nomi, R, M, manca, attesa: s.attesa.size, giorno: R.reduce((g, r) => r.ts > g ? r.ts : g, "") };
+}
+function sqFigura(sq) { // tre pose dagli angoli misurati: punto più basso, stacco, ginocchio più piegato in atterraggio
+  const P = Math.PI / 180, W = 46, suolo = 88;
+  const una = (q, n, su) => {
+    if (!q || q.k == null || q.h == null || q.tr == null) return "";
+    const tib = q.h + q.tr - q.k, cos = 180 - q.h - q.tr, v = (g, l) => [Math.sin(g * P) * l, -Math.cos(g * P) * l], piu = (a, b) => [a[0] + b[0], a[1] + b[1]]; // inclinazioni dalla verticale
+    const cav = [0, 0], gin = piu(cav, v(tib, 23)), anca = piu(gin, v(-cos, 24)), spa = piu(anca, v(q.tr, 27)), testa = piu(spa, v(q.tr * .6, 9)), punta = piu(cav, v(su && q.a != null ? tib + q.a : 104, 11));
+    const X = [cav, gin, anca, spa, testa, punta].map(z => z[0]), dx = W * (n + .5) - (Math.min(...X) + Math.max(...X)) / 2, dy = suolo - (su ? 8 : 0) - Math.max(cav[1], punta[1]), s = z => `${(z[0] + dx).toFixed(1)} ${(z[1] + dy).toFixed(1)}`, o = (z, c) => `<circle cx="${(z[0] + dx).toFixed(1)}" cy="${(z[1] + dy).toFixed(1)}" r="2.7" fill="${c}"/>`;
+    return `<path d="M${s(punta)}L${s(cav)}L${s(gin)}L${s(anca)}L${s(spa)}"/><circle cx="${(testa[0] + dx).toFixed(1)}" cy="${(testa[1] + dy).toFixed(1)}" r="5"/>${o(gin, SQ_COL.k)}${o(anca, SQ_COL.h)}${o(cav, SQ_COL.a)}`;
+  };
+  return `<svg class="sqFig" viewBox="0 -16 ${W * 3} 108" aria-hidden="true"><path class="su" d="M4 ${suolo + 1.5}H${W * 3 - 4}"/>${una(sq.basso, 0)}${una(sq.stacco, 1, true)}${una(sq.atterra, 2)}</svg>`;
+}
+function sqStriscia(m, R, W) { // una misura, tutti i giocatori su una riga: fascia = mediana ± errore di misura
+  const V = R.filter(r => r.sq[m.k] != null), H = 58, y = 31, bx = W < 560 ? 74 : 104; if (!V.length) return { svg: "", pt: [] };
+  const v = V.map(r => r.sq[m.k]), lo = Math.min(...v), hi = Math.max(...v), X = x => hi === lo ? W / 2 : bx + (x - lo) / (hi - lo) * (W - 2 * bx), c = SQ_COL[m.c], pt = [], corsie = [0, -10, 10, -19, 19], ord = [...V].sort((a, b) => a.sq[m.k] - b.sq[m.k]);
+  for (const r of ord) { const x = X(r.sq[m.k]), dy = corsie.find(d => !pt.some(p => Math.hypot(p.x - x, p.y - y - d) < 10.5)) ?? 0; pt.push({ id: r.atletaId, x, y: y + dy, r }); }
+  const cl = x => Math.max(0, Math.min(W, x)), sel = pt.find(p => p.id === sqSel), e0 = pt[0], e1 = pt[pt.length - 1];
+  let g = `<path class="as" d="M${bx - 12} ${y}H${W - bx + 12}"/>`;
+  if (m.med != null) { if (m.lim != null) { const a = cl(X(m.med - m.lim)), b = cl(X(m.med + m.lim)); g += `<rect class="fa" x="${a}" y="5" width="${b - a}" height="${H - 12}" rx="10"/>`; } g += `<path class="me" d="M${X(m.med)} 5V${H - 7}"/>`; }
+  const punto = (p, on) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y}" r="${on ? 8 : 5}" fill="${p.r.dubbio ? "#14161b" : on ? "#fff" : c}" stroke="${on ? "#fff" : p.r.dubbio ? c : "#14161b"}" stroke-width="1.5"${sel && !on ? ' opacity=".38"' : ""}/>`;
+  g += pt.filter(p => p !== sel).map(p => punto(p)).join("") + (sel ? punto(sel, true) : "");
+  const et = (p, a) => `<text class="${p === sel ? "on" : ""}" x="${p.x + (a === "end" ? -13 : 13)}" y="${p.y + 4}" text-anchor="${a}">${esc(p.r.nome)}</text>`; if (e0 !== e1) g += et(e0, "end") + et(e1, "start");
+  return { svg: `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}</svg>`, pt };
+}
+function sqMappa(R, mx, my, W, H, { nx, ny, rigaY }) { // due misure, un punto per giocatore, col nome accanto
+  const V = R.filter(r => r.sq[mx.k] != null && r.sq[my.k] != null); if (!V.length) return { svg: "", pt: [] };
+  const L = 44, B = 44, T = 14, D = 14, est = (k, extra = []) => { const v = V.map(r => r.sq[k]).concat(extra), a = Math.min(...v), b = Math.max(...v), m = Math.max(4, (b - a) * .12); return [a - m, b + m]; };
+  const [x0, x1] = est(mx.k), [y0, y1] = est(my.k, rigaY ? [rigaY.v] : []), X = v => L + (v - x0) / (x1 - x0) * (W - L - D), Y = v => H - B - (v - y0) / (y1 - y0) * (H - B - T);
+  const passi = (a, b, n) => { const p = [5, 10, 20, 50].find(q => (b - a) / q <= n) || 100, o = []; for (let v = Math.ceil(a / p) * p; v <= b; v += p) o.push(v); return o; };
+  let g = passi(y0, y1, 5).map(v => `<path class="as" d="M${L} ${Y(v)}H${W - D}"/><text x="${L - 9}" y="${Y(v) + 4}" text-anchor="end">${v}${my.u === "°" ? "°" : ""}</text>`).join("") + passi(x0, x1, 6).map(v => `<text x="${X(v)}" y="${H - B + 20}" text-anchor="middle">${v}${mx.u === "°" ? "°" : ""}</text>`).join("");
+  g += `<text class="ti" x="${(L + W - D) / 2}" y="${H - 4}" text-anchor="middle">${nx}</text><text class="ti" transform="translate(10 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">${ny}</text>`;
+  if (rigaY) g += `<path class="me" d="M${L} ${Y(rigaY.v)}H${W - D}"/><text x="${W - D - 4}" y="${Y(rigaY.v) + 16}" text-anchor="end">${rigaY.t}</text>`;
+  else if (mx.med != null && my.med != null) g += `<path class="me" d="M${X(mx.med)} ${T}V${H - B}M${L} ${Y(my.med)}H${W - D}"/>`;
+  const pt = V.map(r => ({ id: r.atletaId, x: X(r.sq[mx.k]), y: Y(r.sq[my.k]), r })), occ = pt.map(p => [p.x - 7, p.y - 7, p.x + 7, p.y + 7]), nomi = [];
+  for (const p of [...pt].sort((a, b) => (b.id === sqSel) - (a.id === sqSel) || a.y - b.y)) { // nome dove non copre punti e altri nomi; se non c'è posto, si legge toccando il punto
+    const w = p.r.nome.length * 7.4 + 2, posti = [[p.x + 10, p.y - 7], [p.x - 10 - w, p.y - 7], [p.x - w / 2, p.y - 24], [p.x - w / 2, p.y + 10], [p.x + 8, p.y - 19], [p.x - 8 - w, p.y - 19], [p.x + 8, p.y + 6], [p.x - 8 - w, p.y + 6]];
+    const ok = posti.find(([x, y]) => x > L && x + w < W && y > 0 && y + 14 < H - B && !occ.some((o, i) => pt[i] !== p && x < o[2] && x + w > o[0] && y < o[3] && y + 14 > o[1])) || (p.id === sqSel ? posti[0] : null);
+    if (ok) { occ.push([ok[0], ok[1], ok[0] + w, ok[1] + 14]); nomi.push(`<text class="no${p.id === sqSel ? " on" : ""}" x="${ok[0]}" y="${ok[1] + 11}">${esc(p.r.nome)}</text>`); }
+  }
+  const c = SQ_COL[my.c], cer = p => { const on = p.id === sqSel; return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${on ? 9 : 6}" fill="${p.r.dubbio ? "#14161b" : on ? "#fff" : c}" stroke="${on ? "#fff" : p.r.dubbio ? c : "#14161b"}" stroke-width="1.5"${sqSel != null && !on ? ' opacity=".45"' : ""}/>`; };
+  return { svg: `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}${pt.filter(p => p.id !== sqSel).map(cer).join("")}${pt.filter(p => p.id === sqSel).map(cer).join("")}${nomi.join("")}</svg>`, pt };
+}
+const SQ_TAB = [["Punto più basso", "basso"], ["Stacco", "stacco"], ["Atterraggio, più piegato", "atterra"]], SQ_ANG = [["k", "Gin."], ["h", "Anca"], ["a", "Cav."], ["tr", "Tronco"]];
+function sqDisegna() { // ridisegna tutto con i dati già letti (anche quando si tocca un giocatore)
+  const { nomi, R, M, manca, attesa, giorno } = sqD, box = $("sqBox"); if (!R.some(r => r.atletaId === sqSel)) sqSel = null;
+  $("sqSalti").innerHTML = nomi.map(n => `<button data-s="${esc(n)}" class="${n === sqSalto ? "on" : ""}">${esc(n)}</button>`).join(""); $("sqSalti").classList.toggle("hidden", !nomi.length);
+  if (!R.length) { box.innerHTML = `<p class="taEmpty">Nessuna prova analizzata: apri la Giornata e tocca "Analizza tutto"</p>`; $("sqBar").classList.add("hidden"); return; }
+  const data = ts => new Date(ts).toLocaleDateString("it-IT", { day: "numeric", month: "short" }), g0 = data(giorno), dubbi = R.filter(r => r.dubbio), h = M.find(m => m.k === "h"), hs = R.map(r => r.sq.h).filter(x => x != null);
+  const info = [`${R.length} ${R.length === 1 ? "giocatore" : "giocatori"}`, `ultima prova di ognuno, la più recente è del ${g0}`, `altezza mediana ${sqV(h, h.med)} (da ${taV(Math.min(...hs))} a ${taV(Math.max(...hs))})`];
+  const righe = []; if (manca.length) righe.push(`Senza un ${esc(sqSalto)} misurato: ${manca.map(esc).join(", ")}.`); if (attesa) righe.push(`${attesa === 1 ? "1 giocatore ha una prova più recente" : `${attesa} giocatori hanno una prova più recente`} ancora da analizzare.`);
+  const cmv = R.filter(r => r.cmv).length; if (cmv) righe.push(`L'anca scende di 1 cm o più prima della spinta in ${cmv} ${cmv === 1 ? "prova" : "prove"} su ${R.length}: altezza e punto di partenza ne risentono.`);
+  if (dubbi.length) righe.push(`Da controllare nel video, fuori dalla mediana e dalle indicazioni: ${dubbi.map(r => esc(r.nome)).join(", ")}.`);
+  const card = r => `<button class="sqCard${r.atletaId === sqSel ? " on" : ""}" data-id="${esc(r.atletaId)}"><span class="hd">${avaHtml(r.g)}<b>${esc(r.nome)}</b>${data(r.ts) !== g0 ? `<small>${data(r.ts)}</small>` : ""}</span><span class="al">${taV(r.sq.h)}<small>cm</small></span>${sqFigura(r.sq)}<span class="nt">${r.dubbio ? "Da controllare" : r.note.slice(0, 2).map(n => n.t).join("<br>") || (h.lim == null ? "" : "Nel gruppo")}</span></button>`;
+  const ind = M.flatMap(m => [[m.giu, -1], [m.su, 1]].map(([t, s]) => ({ m, t, L: R.filter(r => r.fuori[m.k] === s) }))).filter(x => x.L.length);
+  const cella = (r, q, c) => { const v = r.sq[q]?.[c], m = { basso: { k: "gin" }, stacco: { h: "hS", tr: "trS" }, atterra: { k: "kL" } }[q][c], f = m && r.fuori[m]; return `<td${f ? ' class="fu"' : ""}>${taGr(v)}${f ? `<i>${f < 0 ? "▼" : "▲"}</i>` : ""}</td>`; };
+  const mediana = (q, c) => { const v = R.filter(r => !r.dubbio).map(r => r.sq[q]?.[c]).filter(x => x != null).sort((a, b) => a - b), n = v.length; return n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : null; };
+  const gin = M.find(m => m.k === "gin"), kL = M.find(m => m.k === "kL"), trL = M.find(m => m.k === "trL");
+  box.innerHTML = `<div class="sqInfo"><p>${info.join(" · ")}</p>${righe.map(t => `<p class="t3">${t}</p>`).join("")}</div>
+    <div class="sqGr">${R.map(card).join("")}</div>
+    <p class="sqLeg">Figure disegnate dagli angoli misurati: punto più basso, stacco, atterraggio. <span style="--c:${SQ_COL.k}">Ginocchio</span><span style="--c:${SQ_COL.h}">Anca</span><span style="--c:${SQ_COL.a}">Caviglia</span></p>
+    ${h.lim == null ? "" : `<div class="taSec"><h3>Indicazioni</h3><p class="sqSot">Chi si allontana dalla mediana del gruppo più dell'errore di misura. È una prova sola: prima di decidere, confermala con una seconda.</p><div class="sqInd">${ind.map(x => `<div style="--c:${SQ_COL[x.m.c]}"><span>${x.t}</span><p>${x.L.map(r => `<button data-id="${esc(r.atletaId)}" class="${r.atletaId === sqSel ? "on" : ""}">${esc(r.nome)} <small>${sqV(x.m, r.sq[x.m.k])}</small></button>`).join("")}</p></div>`).join("") || "<p>Nessuno fuori dal gruppo.</p>"}</div></div>`}
+    <div class="taSec"><h3>Profilo</h3><p class="sqSot">Ogni punto è un giocatore: toccalo per seguirlo in tutta la pagina. Linea = mediana${h.lim == null ? "" : ", fascia = errore di misura"}${dubbi.length ? ", punto vuoto = da controllare" : ""}.</p><div id="sqPro">${M.map(m => `<div class="sqRiga" data-m="${m.k}"><span><b>${m.n}</b><small></small></span><div class="sqPl"></div></div>`).join("")}</div></div>
+    <div class="sqDue"><div class="taSec"><h3>Quanto scende e quanto salta</h3><div class="sqMap" id="sqMapA"></div></div><div class="taSec"><h3>Come atterra</h3><div class="sqMap" id="sqMapB"></div></div></div>
+    <div class="taSec"><h3>Angoli</h3>${h.lim == null ? "" : `<p class="sqSot">▲ ▼ = sopra o sotto la mediana più dell'errore di misura. Tocca una riga per scegliere il giocatore.</p>`}<div class="sqTab"><table class="taTab"><tr><th></th><th></th>${SQ_TAB.map(([n]) => `<th colspan="4">${n}</th>`).join("")}</tr><tr><th></th><th>Altezza</th>${SQ_TAB.map(() => SQ_ANG.map(([, n]) => `<th>${n}</th>`).join("")).join("")}</tr>
+      ${R.map(r => `<tr data-id="${esc(r.atletaId)}" class="${r.atletaId === sqSel ? "on" : ""}"><td>${esc(r.nome)}</td><td${r.fuori.h ? ' class="fu"' : ""}>${taV(r.sq.h)}${r.fuori.h ? `<i>${r.fuori.h < 0 ? "▼" : "▲"}</i>` : ""}</td>${SQ_TAB.map(([, q]) => SQ_ANG.map(([c]) => cella(r, q, c)).join("")).join("")}</tr>`).join("")}
+      <tr class="med"><td>Mediana</td><td>${taV(h.med)}</td>${SQ_TAB.map(([, q]) => SQ_ANG.map(([c]) => `<td>${taGr(mediana(q, c))}</td>`).join("")).join("")}</tr></table></div></div>`;
+  const sel = R.find(r => r.atletaId === sqSel), metti = (el, d) => { el.innerHTML = d.svg; el._pt = d.pt; };
+  for (const el of box.querySelectorAll(".sqRiga")) { const m = M.find(x => x.k === el.dataset.m); el.querySelector("small").textContent = sel ? `${sqV(m, sel.sq[m.k])} · mediana ${sqV(m, m.med)}` : `mediana ${sqV(m, m.med)}`; const pl = el.querySelector(".sqPl"); metti(pl, sqStriscia(m, R, pl.clientWidth)); }
+  const A = $("sqMapA"), Bm = $("sqMapB");
+  metti(A, sqMappa(R, gin, h, A.clientWidth, 340, { nx: "Ginocchio più piegato prima dello stacco", ny: "Altezza, cm" }));
+  metti(Bm, sqMappa(R, kL, trL, Bm.clientWidth, 340, { nx: "Ginocchio più piegato in atterraggio", ny: "Tronco massimo in avanti", rigaY: { v: 30, t: "sotto 30°: tronco dritto" } }));
+  $("sqBar").classList.toggle("hidden", !sel); if (sel) $("sqBar").querySelector("span").innerHTML = `<b>${esc(sel.nome)}</b><small>${esc(sqSalto)} · ${taV(sel.sq.h)} cm · ${data(sel.ts)}</small>`;
+}
+async function sqRender() { sqD = await sqDati(); if (sqOpen) sqDisegna(); }
+async function sqApri() {
+  if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
+  sqOpen = true; sqSel = null; $("sqOv").classList.remove("hidden"); $("sqBox").scrollTop = 0; await sqRender();
+}
+function sqChiudi() { sqOpen = false; $("sqOv").classList.add("hidden"); if (tgOpen) tgRender(); }
+function sqScegli(id) { sqSel = id === sqSel ? null : id; sqDisegna(); }
+document.querySelectorAll("[data-squadra]").forEach(b => b.addEventListener("click", sqApri));
+$("sqClose").addEventListener("click", sqChiudi);
+$("sqSalti").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sqSalto = b.dataset.s; $("sqBox").scrollTop = 0; sqRender(); } });
+$("sqBox").addEventListener("click", e => {
+  const pl = e.target.closest(".sqPl, .sqMap");
+  if (pl?._pt) { const q = pl.getBoundingClientRect(), x = e.clientX - q.left, y = e.clientY - q.top; let b = null; for (const p of pl._pt) { const d = Math.hypot(p.x - x, p.y - y); if (d < 26 && (!b || d < b.d)) b = { d, id: p.id }; } if (b) sqScegli(b.id); return; }
+  const id = e.target.closest("[data-id]")?.dataset.id; if (id != null) sqScegli(sqD.R.find(r => String(r.atletaId) === id)?.atletaId);
+});
+$("sqVai").addEventListener("click", () => { const r = sqD?.R.find(x => x.atletaId === sqSel); if (r) { taAth = { id: r.atletaId, cognome: r.atleta }; taApriElenco(r.id, r.giorno); } });
+$("sqVia").addEventListener("click", () => sqScegli(sqSel));
+let sqGiro = 0; addEventListener("resize", () => { cancelAnimationFrame(sqGiro); sqGiro = requestAnimationFrame(() => { if (sqOpen && sqD) sqDisegna(); }); });
 
 // ---------- Avvio ----------
 // La camera parte quando si entra in Allenamento o nel Test; il modello si carica subito in sottofondo.
