@@ -37,8 +37,8 @@
     <section id="camWrap">
       <video id="video" playsinline muted autoplay></video>
       <canvas id="canvas" class="cam"></canvas>
-      <canvas id="ovl" class="ovl"></canvas>
       <div class="shade"></div>
+      <canvas id="ovl" class="ovl"></canvas>
       <div id="hud">
         <small>Ginocchio <span id="side">--</span></small><b id="ang">--</b>
       </div>
@@ -77,7 +77,6 @@
             <label><small>Femore</small><span><input id="femIn" type="number" inputmode="decimal" min="20" max="70" step="0.1" placeholder="–"><em>cm</em></span></label>
             <label><small>Peso</small><span><input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0" placeholder="–"><em>kg</em></span></label>
           </div>
-          <div id="misInfo"><span id="misTxt"></span><button id="misBtn">Rimisura</button></div>
         </section>
 
         <section class="cd load">
@@ -93,7 +92,7 @@
         </section>
 
         <section class="oggi">
-          <div class="secHd"><h2>Oggi <span id="trainInfo"></span></h2><button id="anaBtn" class="bt sm"><svg class="ic"><use href="#i-chart"/></svg>Analisi</button><button id="sendBtn" class="bt sm"><svg class="ic"><use href="#i-up"/></svg><span>Invia a MV</span></button></div>
+          <div class="secHd"><h2>Oggi <span id="trainInfo"></span></h2><button id="anaBtn" class="bt sm"><svg class="ic"><use href="#i-chart"/></svg>Analisi</button><button id="sendBtn" class="bt sm">Invia a MV<i class="bdg"></i></button></div>
           <ul id="seriesList"></ul>
         </section>
       </div>
@@ -121,6 +120,7 @@
         <h3>Camera</h3>
         <div class="grp">
           <div class="row"><span>Posizione iPad<small id="setupMsg"></small></span><button id="setupBtn" class="bt sm">Controlla</button></div>
+          <div class="row"><span>Tibia e femore<small id="misTxt"></small></span><button id="misBtn" class="bt sm">Misura</button></div>
           <div class="row"><span>Area di analisi<small>Il modello guarda solo dentro il riquadro</small></span><button id="roiEdit" class="bt sm hidden">Sposta</button><button id="roiBtn" class="sw" role="switch" aria-label="Area di analisi"></button></div>
         </div>
         <h3>MV Performance</h3>
@@ -176,7 +176,7 @@
       <div id="anaKpi" class="anaKpi"></div>
       <div class="anaGrid">
         <section class="cd"><h3>Carico e velocità</h3><div id="anaRm" class="rm"></div><div id="anaLv"></div></section>
-        <section class="cd"><h3>Velocità media per serie</h3><div id="anaTrend"></div></section>
+        <section class="cd"><h3>Velocità media per serie</h3><div id="anaTr" class="rm"></div><div id="anaTrend"></div></section>
       </div>
       <section class="cd"><h3>Serie</h3>
         <table class="anaTab"><thead><tr><th>Data</th><th>Carico kg</th><th>Rep</th><th>Vel. media</th><th>Potenza W</th></tr></thead>
@@ -221,8 +221,8 @@
     <!-- ===== TEST: dal vivo ===== -->
     <div id="testLive" class="hidden">
       <canvas id="tlCanvas" class="cam"></canvas>
-      <canvas id="tlOvl" class="ovl"></canvas>
       <div class="shade"></div>
+      <canvas id="tlOvl" class="ovl"></canvas>
       <div class="tlTop"><button id="tlEnd" class="icb" aria-label="Fine"><svg class="ic"><use href="#i-back"/></svg></button><div class="tlWho"><b id="tlAth"></b><small id="tlTipo"></small></div>
         <span id="tlPed" class="chip hidden"></span><span id="tlLevel" class="chip">Livella…</span><span id="tlFps" class="chip ghost"></span><button id="tlProve" class="bt">Prove<i id="tlSaved"></i></button></div>
       <div class="tlAng"><div class="k"><small>Ginocchio</small><b id="tlK">--</b></div><div><small>Anca</small><b id="tlH">--</b></div><div><small>Caviglia</small><b id="tlA">--</b></div><div><small>Tronco</small><b id="tlT">--</b></div></div>

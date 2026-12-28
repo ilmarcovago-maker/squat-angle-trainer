@@ -1,14 +1,15 @@
 // Service worker SQUAT ANGLE TRAINER
 // - vendor/ e models/ (pesanti, versionati): cache-first
 // - tutto il resto: network-first, cache come fallback offline
-// Ad ogni rilascio cambiare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js). Numerazione: 52.1, 52.2… per piccole modifiche, intero nuovo per cambiamenti importanti.
-const VERSION = "v53.4";
+// Ad ogni rilascio cambiare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js). Numerazione: 54.1, 54.2… per piccole modifiche, intero nuovo per cambiamenti importanti.
+const VERSION = "v54";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
   "./index.html",
   `./style.css?${VERSION.replace("v", "v=")}`,
   `./app.js?${VERSION.replace("v", "v=")}`,
+  `./pedane.js?${VERSION.replace("v", "v=")}`,
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
