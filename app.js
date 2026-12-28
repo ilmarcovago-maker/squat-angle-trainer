@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.7";
+const BUILD = "54.8";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -353,8 +353,86 @@ let filterSide = null;
 
 function fmt(a) { return a == null ? "--" : `${Math.round(a)}°`; }
 
+// ---------- Piede dal vivo ----------
+// Il modello fa ballare la punta anche a piede fermo, la mette un po' indietro e ogni tanto la perde. Ma il piede è rigido:
+//  - appoggiato: la punta resta dov'è finché il malleolo sta alla distanza giusta (anche se si alza solo il tallone);
+//  - in movimento: malleolo + lunghezza del piede, nella direzione vista dal modello;
+//  - punta non vista: si tiene l'ultima direzione. Sparisce solo se sparisce il malleolo.
+// A piede fermo pieGuarda cerca sull'immagine il bordo vero della scarpa: da lì viene di quanto correggere il modello.
+const PIE_AV = 0.1; // finché il bordo non è trovato: la punta vera sta in media 0,1 tibie davanti a quella del modello
+const pt2d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), verso = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+class Piede {
+  constructor() { this.reset(); }
+  reset() { Object.assign(this, { t: null, S: 0, dir: 0, h: null, v: null, buf: [], o: null, P: null, L: 0, w: 0 }); this.stacca(); }
+  stacca() { this.T = this.M = this.R = null; this.V = []; this.buf = []; this.via = this.altra = 0; } // T = punta a terra, M = [punta del modello, malleolo] medi, R = punta sull'immagine
+  passo(kn, an, he, to, t) { // px del video, t in secondi; he e to = null se il modello non li vede → [tallone, punta], null se non si sono mai visti
+    if (this.t != null && (t - this.t > 0.5 || t < this.t)) this.reset(); // atleta perso o cambiato
+    const dt = this.t == null ? 0 : t - this.t, k = tau => 1 - Math.exp(-dt / tau), S0 = pt2d(kn, an), S = this.S = this.S ? this.S + 0.05 * (S0 - this.S) : S0; this.t = t;
+    if (he) { const x = [he[0] - an[0], he[1] - an[1]]; this.h = this.h ? verso(this.h, x, k(0.05)) : x; }
+    let g = null, m = null; // punta del modello portata un po' avanti lungo il piede, poi corretta con quella vista sull'immagine
+    if (to) {
+      const l = he ? pt2d(he, to) : 0; if (l > 0.2 * S) this.dir = Math.sign(to[0] - he[0]) || this.dir;
+      g = l > 0.2 * S ? to.map((x, i) => x + (x - he[i]) / l * PIE_AV * S) : [to[0] + this.dir * PIE_AV * S, to[1]]; m = g;
+      if (this.o) { const l = pt2d(g, an) || 1, x = (g[0] - an[0]) / l, y = (g[1] - an[1]) / l; m = [g[0] + this.o[0] * x - this.o[1] * y, g[1] + this.o[0] * y + this.o[1] * x]; }
+      this.buf.push([t, an, m, g]); while (t - this.buf[0][0] > 0.35) this.buf.shift();
+    }
+    if (this.T) { // appoggiato: si stacca quando il malleolo si allontana o la punta è altrove da un po'
+      const F = this.R || this.T, q = m ? pt2d(m, F) / S : 0; if (q > 0.15) this.via += q > 0.3 ? 1 : dt; else this.via = 0;
+      if (this.R) this.T = verso(this.T, this.R, k(0.1)); else if (m && q <= 0.15) this.T = verso(this.T, m, k(2)); // la media lenta toglie il ballo
+      if (m && q <= 0.15) this.M = [verso(this.M[0], g, k(0.7)), verso(this.M[1], an, k(0.7))];
+      this.P = this.T; if (Math.abs(pt2d(an, F) / this.L - 1) > 0.16 || this.via > 0.12) this.stacca();
+    } else if (this.buf.length > 5 && t - this.buf[0][0] > 0.25) { // fermo da un quarto di secondo?
+      const c = j => [0, 1].map(i => median(this.buf.map(b => b[j][i]))), A = c(1), Q = c(2), fuori = (j, x, r) => this.buf.filter(b => pt2d(b[j], x) > r * S).length;
+      if (!fuori(1, A, 0.05) && fuori(2, Q, 0.08) < 0.1 * this.buf.length) { this.T = this.P = Q; this.M = [c(3), A]; this.L = pt2d(Q, A); }
+    }
+    if (m) { const l = pt2d(m, an) || 1, L = this.L || l, x = [(m[0] - an[0]) / l * L, (m[1] - an[1]) / l * L]; this.v = this.v ? verso(this.v, x, k(0.025)) : x; }
+    this.w = clamp(this.w + (this.T ? dt / 0.1 : -dt / 0.04), 0, 1); // passaggio morbido tra fermo e in movimento
+    const mov = this.v && [an[0] + this.v[0], an[1] + this.v[1]];
+    return [this.h && [an[0] + this.h[0], an[1] + this.h[1]], mov && this.P ? verso(mov, this.P, this.w) : mov];
+  }
+  vista(p) { // punta trovata sull'immagine a piede fermo: vale se almeno 3 su 5 sono d'accordo
+    if (!this.T) return; const S = this.S, m = () => [0, 1].map(i => median(this.V.map(q => q[i])));
+    if (this.V.length > 2 && pt2d(p, m()) > 0.05 * S) { if (++this.altra < 2) return; this.V = []; } // due volte altrove: il piede si è spostato
+    this.altra = 0; this.V.push(p); if (this.V.length > 5) this.V.shift();
+    const T = m(); if (this.V.filter(q => pt2d(q, T) < 0.04 * S).length < 3) return;
+    const [M, A] = this.M, l = pt2d(M, A) || 1, x = (M[0] - A[0]) / l, y = (M[1] - A[1]) / l, a = T[0] - M[0], b = T[1] - M[1];
+    this.R = T; this.L = pt2d(T, A); this.o = [a * x + b * y, b * x - a * y]; // correzione nel verso del piede: vale anche in volo
+  }
+}
+
+// Ritagli dell'immagine attorno al piede, per piede.js: k = riduzione, punti nei px ridotti (0 = centro del primo pixel)
+const pieCv = document.createElement("canvas"), pieCx = pieCv.getContext("2d", { willReadFrequently: true });
+const piePunti = (l, C, O, W, H) => { const q = {}; for (const j of ["hip", "kn", "an", "he", "toe"]) { q[j] = [l[C[j]].x * W, l[C[j]].y * H]; q[j + "F"] = [l[O[j]].x * W, l[O[j]].y * H]; } return q; }; // C = lato camera, O = altra gamba (…F)
+const pieBox = (q, S, W, H) => { const x = [q.an[0], q.he[0], q.toe[0]], y = [q.an[1], q.he[1], q.toe[1]]; return [clamp(Math.min(...x) - 0.65 * S, 0, W), clamp(Math.min(...y) - 0.45 * S, 0, H), clamp(Math.max(...x) + 0.65 * S, 0, W), clamp(Math.max(...y) + 0.45 * S, 0, H)]; }; // S = tibia in px
+const pieDentro = (q, k) => Object.fromEntries(Object.entries(q).map(([j, p]) => [j, p.map(x => x * k - 0.5)])), pieFuori = (p, k) => p.map(x => Math.round((x + 0.5) / k * 10) / 10);
+function pieFoto(v, x0, y0, w, h, k) {
+  if (pieCv.width !== w || pieCv.height !== h) { pieCv.width = w; pieCv.height = h; }
+  pieCx.drawImage(v, x0 / k, y0 / k, w / k, h / k, 0, 0, w, h); return pieCx.getImageData(0, 0, w, h).data;
+}
+// A piede fermo un fotogramma ogni 0,3 s, poi ogni 2 s, va a un Worker che cerca il bordo della scarpa: la camera non aspetta mai.
+// Se il Worker non parte o il bordo non si trova, resta la correzione media.
+const pieV = { wk: null, no: false, busy: false, t: 0, ko: false, pie: null, k: 1 };
+function pieGuarda(pie, lm, lato) {
+  if (pieV.no || pieV.busy || !pie.T || performance.now() - pieV.t < (pieV.ko ? 1000 : pie.V.length < 5 ? 300 : 2000)) return;
+  if (!pieV.wk) try {
+    pieV.wk = new Worker(new URL(`./piede.js?v=${BUILD}`, import.meta.url).href, { type: "module" });
+    pieV.wk.onerror = () => { pieV.no = true; };
+    pieV.wk.onmessage = ({ data: { r } }) => { if (r) pieV.pie.vista(pieFuori(r.punta, pieV.k)); Object.assign(pieV, { busy: false, ko: !r, t: performance.now() }); };
+  } catch { pieV.no = true; return; }
+  const W = video.videoWidth, H = video.videoHeight, q = piePunti(lm, TL_IDX[lato], TL_IDX[lato === "SX" ? "DX" : "SX"], W, H), k = Math.min(1, 120 / pie.S);
+  const [a, b, c, d] = pieBox(q, pie.S, W, H).map(x => Math.floor(x * k)); if (c - a < 40 || d - b < 40) return;
+  const px = pieFoto(video, a, b, c - a, d - b, k); Object.assign(pieV, { busy: true, pie, k });
+  pieV.wk.postMessage({ img: { d: px, c: 4, w: c - a, h: d - b, x0: a, y0: b }, lm: pieDentro(q, k) }, [px.buffer]);
+}
+
 // ---------- Disegno (solo arto inferiore lato camera) ----------
 const FOOT = { SX: [29, 31], DX: [30, 32] }; // tallone, punta
+const camPie = new Piede(); // piede dell'allenamento
+function camFoot(lm, [, k, a], s, t) { // → [tallone, punta] in px del video
+  const p = i => [lm[i].x * canvas.width, lm[i].y * canvas.height], [he, to] = FOOT[s].map(i => (lm[i].visibility ?? 0) >= MIN_VIS ? p(i) : null);
+  if (camPie.lato !== s) { camPie.reset(); camPie.lato = s; }
+  return camPie.passo(p(k), p(a), he, to, t);
+}
 const C_THIGH = "#0a84ff", C_SHANK = "#64d2ff", C_KNEE = "#ffd60a", C_OK = "#30d158", C_FOOT = "#e9e9ee"; // stessi colori della gamba 3D
 
 // Linee sottili con un filo di bordo scuro: si leggono su muro chiaro, legno e pantaloni neri
@@ -368,7 +446,7 @@ function joint(g, p, r, col) {
   g.beginPath(); g.arc(p[0], p[1], r * 1.45, 0, 2 * Math.PI); g.fillStyle = "rgba(0,0,0,.4)"; g.fill();
   g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill(); g.lineWidth = r * 0.4; g.strokeStyle = col; g.stroke();
 }
-function drawLeg(lm, idx, s, angle) {
+function drawLeg(lm, idx, foot, angle) { // foot = [tallone, punta] in px del video
   const g = camView.ctx, u = camView.u;
   const [H, K, A] = idx.map(i => camView.pt(lm[i])), hit = angle != null && angle <= threshold; // sotto la soglia la gamba diventa verde
   g.save();
@@ -383,8 +461,8 @@ function drawLeg(lm, idx, s, angle) {
     g.lineCap = "round"; arco(); g.lineWidth = 4 * u; g.strokeStyle = "rgba(0,0,0,.35)"; g.stroke();
     arco(); g.lineWidth = 2 * u; g.strokeStyle = hit ? C_OK : C_KNEE; g.stroke();
   }
-  if (FOOT[s].every(i => (lm[i].visibility ?? 0) >= MIN_VIS)) {
-    const [He, Ft] = FOOT[s].map(i => camView.pt(lm[i]));
+  if (foot[0] && foot[1]) {
+    const [He, Ft] = foot.map(p => camView.px(...p));
     strokeLine(g, [A, He, Ft, A], hit ? C_OK : C_FOOT, 1.8 * u);
   }
   strokeLine(g, [K, A], hit ? C_OK : C_SHANK, 3.4 * u);
@@ -1631,7 +1709,8 @@ function processFrame(now, meta) {
         const t = frameT;
         const angle = raw == null ? null : angleFilter.filter(raw, t);
         const hipYn = raw == null ? null : hipFilter.filter(lm[idx[0]].y, t);
-        if (angle != null) { drawLeg(lm, idx, s, angle); lastLeg = [lm, idx, s, angle]; } else lastLeg = null; // non disegna se l'arto è poco visibile
+        if (angle != null) { lastLeg = [lm, idx, camFoot(lm, idx, s, t), angle]; drawLeg(...lastLeg); } else lastLeg = null; // non disegna se l'arto è poco visibile
+        if (angle != null && (!active || angle > REARM_ANGLE)) pieGuarda(camPie, lm, s); // in serie solo quando è in piedi
         angEl.textContent = fmt(angle); shown = angle;
         checkThreshold(angle, lm, idx, hipYn);
         misFrame(lm, angle);
@@ -1829,6 +1908,7 @@ const tlCanvas = document.getElementById("tlCanvas"), tlCtx = tlCanvas.getContex
 const tlView = new View($("testLive"), tlCanvas, $("tlOvl"));
 const tlBox = document.getElementById("tlBox"), tlTxt = document.getElementById("tlTxt"), tlBig = document.getElementById("tlBig"), tlNew = document.getElementById("tlNew"), tlTipi = $("tlTipi");
 const tlF = { k: new OneEuro(1.0, 0.02), h: new OneEuro(1.0, 0.02), a: new OneEuro(1.0, 0.02), t: new OneEuro(1.0, 0.02) };
+const tlPie = new Piede(); // piede del lato ripreso
 let tl = null; // stato della prova in corso
 let tlFpsN = 0, tlFpsT0 = 0;
 
@@ -1957,6 +2037,12 @@ function testFrame(lm, t) {
   const I = TL_IDX[testCfg.lato || "SX"];
   const P = {}, ok = {};
   for (const k in I) { ok[k] = lm ? tlOk(lm[I[k]]) : false; if (lm) P[k] = tlP(lm[I[k]]); }
+  if (tlPie.lato !== testCfg.lato) { tlPie.reset(); tlPie.lato = testCfg.lato; }
+  if (ok.kn && ok.an) { // piede rigido: a terra la punta sta ferma, e non si perde se il modello non la vede
+    const [he, toe] = tlPie.passo(P.kn, P.an, ok.he ? P.he : null, ok.toe ? P.toe : null, t);
+    if (he) { P.he = he; ok.he = true; } if (toe) { P.toe = toe; ok.toe = true; }
+    if (tl?.state === "pos") pieGuarda(tlPie, lm, testCfg.lato || "SX"); // mai durante la registrazione
+  }
   let K = null, H = null, A = null, T = null;
   if (ok.hip && ok.kn && ok.an) K = tlAng3(P.hip, P.kn, P.an);
   if (ok.sh && ok.hip && ok.kn) H = tlAng3(P.sh, P.hip, P.kn);
@@ -1985,7 +2071,7 @@ function testFrame(lm, t) {
   tlView.clear(); misDraw(tlView);
   if (lm) {
     if (ok.an) tlView.follow(lm[I.an].x);
-    drawChain(tlView.ctx, ["sh", "hip", "kn", "an", "toe"].map(k => ok[k] ? tlView.pt(lm[I[k]]) : null), tlView.u);
+    drawChain(tlView.ctx, ["sh", "hip", "kn", "an", "toe"].map(k => ok[k] ? tlView.px(...P[k]) : null), tlView.u);
   }
 
   tlFpsN++;
@@ -2141,6 +2227,39 @@ async function taVideo(prova) {
   taUrl = URL.createObjectURL(prova.video); await taApri(taVid, taUrl);
   taCanvas.width = taVid.videoWidth; taCanvas.height = taVid.videoHeight;
 }
+// Punta del piede dall'immagine (piede.js). Durante l'analisi si tiene per ogni fotogramma un ritaglio grigio attorno al piede (il riquadro cresce e basta:
+// il suolo resta dentro); alla fine piede.js segue la scarpa e punta e tallone delle righe diventano quelli veri. Se non ci riesce restano quelli del modello.
+const PIE_MEM = 60e6; // byte di ritagli per una prova: se ne servirebbero di più si rimpiccioliscono
+function pieRitagli(C, O, W, H, n, tipo) { // C, O = punti del lato camera e dell'altro
+  const fr = Array(n).fill(null), lm = Array(n).fill(null), tib = []; let k = 0, B = null, mem = 0;
+  const prendi = (i, v, l) => {
+    const q = piePunti(l, C, O, W, H); tib.push(pt2d(q.kn, q.an)); if (tib.length > 31) tib.shift();
+    const S = taMed(tib); if (S < 0.03 * H || Math.abs(tib[tib.length - 1] - S) > 0.4 * S) return; // modello confuso in questo fotogramma
+    if (!k) k = Math.min(1, 120 / S, Math.sqrt(PIE_MEM / (n * S * S * (colBox(tipo) ? 13 : aRimbalzi(tipo) ? 8 : 5)))); // quante tibie² occupa il riquadro: col box e coi rimbalzi ci si sposta di più
+    const b = pieBox(q, S, W, H);
+    B = B ? [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])] : b;
+    const x0 = Math.floor(B[0] * k), y0 = Math.floor(B[1] * k), w = Math.floor(B[2] * k) - x0, h = Math.floor(B[3] * k) - y0; if (w < 40 || h < 40 || (mem += w * h) > 2.5 * PIE_MEM) return;
+    const d = pieFoto(v, x0, y0, w, h, k), g = new Uint8Array(w * h); for (let a = 0, o = 0; a < g.length; a++, o += 4) g[a] = (77 * d[o] + 150 * d[o + 1] + 29 * d[o + 2]) >> 8;
+    fr[i] = { g, w, h, x0, y0 }; lm[i] = pieDentro(q, k);
+  };
+  return { fr, lm, prendi, fuori: p => pieFuori(p, k) };
+}
+function pieSegui(fr, lm) { // calcolo in un Worker, chiuso subito dopo per liberare la memoria (i ritagli passano senza copia); null = restano i punti del modello
+  return new Promise(res => {
+    let wk = null; const fine = r => { wk?.terminate(); res(r); }, ko = e => { console.warn("Punta del piede dall'immagine non disponibile", e.message); fine(null); };
+    try { wk = new Worker(new URL(`./piede.js?v=${BUILD}`, import.meta.url).href, { type: "module" }); wk.onerror = ko; wk.onmessage = e => fine(e.data.r); wk.postMessage({ fr, lm }, fr.filter(Boolean).map(f => f.g.buffer)); } catch (e) { ko(e); }
+  });
+}
+async function pieApplica(ana, rit) { // punta e tallone inseguiti → righe: r.p in px del video, r.g = altezza di [punta, tallone] a suolo fermo
+  const s = await pieSegui(rit.fr, rit.lm); if (!s) return;
+  ana.pie = s.dove; const r1 = v => Math.round(v * 10) / 10, ang = (u, v) => r1(Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI);
+  ana.rows.forEach((r, i) => {
+    const t = s.toe[i], h = s.he[i], q = rit.lm[i]; if (!t || !r.p) return;
+    r.p[4] = rit.fuori(h); r.p[5] = rit.fuori(t); r.g = rit.fuori(s.su[i]);
+    if (r.p[2] && r.p[3]) { const tib = [q.kn[0] - q.an[0], q.kn[1] - q.an[1]]; r.a = ang(tib, [t[0] - q.an[0], t[1] - q.an[1]]); r.af = ang(tib, [t[0] - h[0], t[1] - h[1]]); }
+  });
+}
+const taTallone = r => r.g ? r.g[1] : r.p?.[4]?.[1] ?? null; // altezza del tallone in px, a suolo fermo se il piede è stato seguito
 // v = elemento video, vivo() = false → si interrompe, prog(0-1) = avanzamento (di base: la prova aperta nel report)
 async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === prova, prog = taProg } = {}) {
   // Ogni riga = un frame vero del video (numero dal mediaTime): Safari a volte mostra un frame vecchio dopo il seek
@@ -2148,7 +2267,7 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
   const fps = prova.video_fps > 0 ? prova.video_fps : 60, n = Math.max(1, Math.floor((v.duration - 0.02) * fps));
   const C = TL_IDX[prova.lato || "SX"], O = TL_IDX[prova.lato === "DX" ? "SX" : "DX"], J5 = ["hip", "kn", "an", "he", "toe"];
   const TA_W3 = [...J5.map(k => C[k]), ...J5.map(k => O[k])]; // anca, ginocchio, caviglia, tallone, punta: lato camera, poi l'altro
-  const I = TL_IDX[prova.lato || "SX"], W = v.videoWidth, Hh = v.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 }));
+  const I = TL_IDX[prova.lato || "SX"], W = v.videoWidth, Hh = v.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 })), rit = pieRitagli(C, O, W, Hh, n, prova.tipo);
   const seen = new Set(); prog(0);
   let doppi = 0;
   for (let i = 0; i < n; i++) {
@@ -2167,6 +2286,7 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
     const row = rows[fi];
     if (wl) row.w = TA_W3.flatMap(j => [wl[j].x, wl[j].y, wl[j].z]); // gamba 3D (metri, origine tra le anche): lato camera poi l'altro
     if (lm) {
+      rit.prendi(fi, v, lm);
       const P = {}, ok = {};
       for (const k in I) { const p = lm[I[k]]; ok[k] = (p.visibility ?? 0) >= MIN_VIS; P[k] = [p.x * W, p.y * Hh]; }
       const r1 = v => v == null ? null : Math.round(v * 10) / 10;
@@ -2180,13 +2300,14 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
       row.hy = ok.hip ? r1(P.hip[1]) : null;
       row.p = Object.keys(I).map(k => ok[k] ? [Math.round(P[k][0]), Math.round(P[k][1])] : null); // spalla, anca, ginocchio, caviglia, tallone, punta
     }
-    if (i % 5 === 0) prog(i / n);
+    if (i % 5 === 0) prog(0.95 * i / n);
   }
   const ana = { fps, rows, doppi };
+  await pieApplica(ana, rit); if (!vivo()) throw new Error("annullata");
   taClean(ana, prova.tibia_cm);
   return ana;
 }
-const TA_V = 4; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
+const TA_V = 5; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
 function taHampel(x, w, floor) { // valore lontano dalla mediana dei vicini (±w frame) → null
   const out = x.slice();
   for (let i = 0; i < x.length; i++) {
@@ -2215,7 +2336,8 @@ function taSmooth(x) { return x.map((v, i) => v == null ? null : ((x[i - 1] ?? v
 const TA_KEYS = ["k", "h", "a", "tr", "hy", "ty", "af"];
 function taClean(ana, tibiaCm) {
   const R = ana.rows, n = R.length, fps = ana.fps, w = Math.round(0.5 * fps);
-  for (const r of R) if (!r.r) r.r = TA_KEYS.map(k => k === "ty" ? (r.p?.[5]?.[1] ?? null) : (r[k] ?? null)); // grezzi (p: spalla, anca, ginocchio, caviglia, tallone, punta)
+  const punta = r => r.g ? r.g[0] : ana.pie ? null : r.p?.[5]?.[1] ?? null; // piede seguito: altezza a suolo fermo
+  for (const r of R) if (!r.r) r.r = TA_KEYS.map(k => k === "ty" ? punta(r) : (r[k] ?? null)); // grezzi (p: spalla, anca, ginocchio, caviglia, tallone, punta)
   const d = (p, a, b) => p && p[a] && p[b] ? Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]) : null;
   const L = [[0, 1], [1, 2], [2, 3]].map(([a, b]) => R.map(r => d(r.p, a, b))); // tronco, coscia, tibia in px
   const bad = R.map((r, i) => L.some(s => s[i] != null && (m => m && Math.abs(s[i] - m) > 0.2 * m)(taMed(s.slice(Math.max(0, i - w), i + w + 1)))));
@@ -2225,7 +2347,7 @@ function taClean(ana, tibiaCm) {
   const floor = { k: 3, h: 3, a: 3, tr: 3, hy: px(1), ty: px(1.5), af: 3 }, gap = Math.round(0.4 * fps);
   const out = {}, mod = bad.slice();
   TA_KEYS.forEach((k, c) => {
-    const h = taHampel(R.map((r, i) => bad[i] ? null : r.r[c]), 3, floor[k]);
+    const h = taHampel(R.map((r, i) => bad[i] && !(k === "ty" && r.g) ? null : r.r[c]), 3, floor[k]); // la punta seguita sull'immagine vale anche se il modello è confuso
     h.forEach((v, i) => { if (v == null && R[i].r[c] != null) mod[i] = true; });
     const x = taFill(h, gap);
     x.forEach((v, i) => { if (v != null && h[i] == null) mod[i] = true; });
@@ -2247,6 +2369,12 @@ function taClean(ana, tibiaCm) {
 // stacco = primo frame in aria (punta >2,5 cm sul suolo di partenza); atterraggio = primo frame con la punta entro 2,5 cm dal suolo
 // d'arrivo (il piede può atterrare un po' più avanti/indietro); conferma: ginocchio ≥140° allo stacco e all'atterraggio.
 // Inizio (SJ) = da quando l'anca sale senza fermarsi fino allo stacco; CMJ = l'anca si muove dalla posizione iniziale.
+// Piede seguito sull'immagine: a terra la punta balla meno di 3 mm, quindi lo stacco è 1 cm sopra il livello tenuto nella spinta (j = primo frame oltre 2,5 cm)
+function taStacco(ana, j) {
+  const R = ana.rows, y = i => R[i]?.ty ?? null, g = ana.pie ? taMed([3, 4, 5, 6, 7, 8].map(k => y(j - k))) : null; if (g == null) return j;
+  while (j > 0 && y(j - 1) != null && (g - y(j - 1)) * (ana.cmPx || 0.33) > 1) j--;
+  return j;
+}
 function taEvents(ana, prova) {
   if (colBox(prova.tipo)) return taEventsDj(ana);
   const R = ana.rows, n = R.length, fps = ana.fps, s = ana.cmPx || 0.33, ev = { ini: null, stc: null, att: null, amm: null };
@@ -2261,7 +2389,7 @@ function taEvents(ana, prova) {
   }
   ana.warn = null;
   if (best) {
-    let j = best[0]; while (j > 0 && (up(j - 1, g0) ?? 0) > 2.5) j--; ev.stc = j;
+    let j = best[0]; while (j > 0 && (up(j - 1, g0) ?? 0) > 2.5) j--; ev.stc = taStacco(ana, j);
     let a0 = best[1]; while (a0 < n && !(up(a0, g0) != null && up(a0, g0) <= 4)) a0++;
     const g1 = a0 < n ? taMed(ty.slice(a0, a0 + Math.round(0.3 * fps))) : g0;
     let a = best[1]; while (a < n && !(up(a, g1) != null && up(a, g1) <= 2.5)) a++;
@@ -2299,7 +2427,7 @@ function taAria(ana) {
   for (let i = 0; i < n; i++) {
     if (!((up(i) ?? 0) > 2.5)) continue;
     let j = i, alti = 0; while (j < n && (up(j) == null || up(j) > 2.5)) { if (up(j) >= 6) alti++; j++; }
-    if (alti >= 3) air.push([i, j - 1]); i = j;
+    if (alti >= 3) air.push([taStacco(ana, i), j - 1]); i = j;
   }
   return air;
 }
@@ -2407,8 +2535,12 @@ function taTibia(prova) { // prova fatta prima di avere la tibia: si usa quella 
 }
 const taFatta = p => !!p.ana?.rows && p.ana.v === TA_V;
 async function taCalcola(prova, opt) { // analisi completa di una prova: curve, eventi, risultati, salvataggio
-  const ana = await taAnalyze(prova, opt);
-  if (aRimbalzi(prova.tipo)) taRimbalzi(ana); else { ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana); }
+  const ana = await taAnalyze(prova, opt), old = prova.ana?.rows?.length === ana.rows.length ? prova.ana : null;
+  // prova corretta a mano: dopo una rianalisi restano gli eventi di prima, così l'altezza già letta non cambia
+  const tieni = (r, o) => { if (o?.auto && Object.keys(o.auto).some(k => o.ev[k] !== o.auto[k])) { Object.assign(r.ev, o.ev); Object.assign(r.auto, o.auto); } };
+  if (aRimbalzi(prova.tipo)) { taRimbalzi(ana); if (old?.rim?.length === ana.rim.length) ana.rim.forEach((r, i) => tieni(r, old.rim[i])); }
+  else { ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; tieni(ana, old); }
+  ana.res = taResults(ana);
   prova.ana = ana; taEsito(prova); await taSaveAna(prova);
 }
 async function taLoad(id) {
@@ -2492,7 +2624,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   const wTib = taMed(R.filter(r => r.w).map(r => Math.hypot(r.w[3] - r.w[6], r.w[4] - r.w[7], r.w[5] - r.w[8])));
   const ks = taCur.tibia_cm && wTib ? taCur.tibia_cm / 100 / wTib : 1;
   const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), dj = conCon(taCur.tipo),
-    gT = dj ? taSuolo(a, R.map(q => q.ty)) : taMed(first.map(q => q.ty)), gH = dj ? taSuolo(a, R.map(q => q.p?.[4]?.[1])) : taMed(first.map(q => q.p?.[4]?.[1]).filter(v => v != null));
+    gT = dj ? taSuolo(a, R.map(q => q.ty)) : taMed(first.map(q => q.ty)), gH = dj ? taSuolo(a, R.map(taTallone)) : taMed(first.map(taTallone));
   let floorY = null;
   // piede a misura fissa (53.2): lunghezze tallone e pianta = mediana della prova; direzione dal video (lato camera), lisciata ±2 frame
   const RI = new Map(R.map((r, i) => [r, i])), d3 = (w, i, j) => Math.hypot(w[3 * i] - w[3 * j], w[3 * i + 1] - w[3 * j + 1], w[3 * i + 2] - w[3 * j + 2]);
@@ -2514,7 +2646,8 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
     const P = Array.from({ length: 10 }, (_, j) => [r.w[3 * j] * ks + dx, r.w[3 * j + 1] * ks + dy, r.w[3 * j + 2] * ks]);
     footFix(P, RI.get(r));
     if (floorY != null) { // appoggio (53.0): tallone e punta a terra = pianta parallela al suolo; solo punta a terra = ruota sulle dita; mai sotto il suolo
-      const tUp = r.ty != null && gT != null ? (gT - r.ty) * cmx : 99, hUp = r.p?.[4] && gH != null ? (gH - r.p[4][1]) * cmx : 99;
+      if (r.g && r.ty != null && gT != null) { const d = floorY - Math.max(0, gT - r.ty) * cmx / 100 - P[4][1]; for (const q of P) q[1] += d; } // piede seguito: la gamba poggia sulla punta, alla sua altezza vera
+      const tUp = r.ty != null && gT != null ? (gT - r.ty) * cmx : 99, hT = taTallone(r), hUp = hT != null && gH != null ? (gH - hT) * cmx : 99;
       for (const [he, to] of unaGamba(taCur.tipo) ? [[3, 4]] : [[3, 4], [8, 9]]) { // una gamba: l'altro piede resta dov'è, sollevato
         const d = P[to]._d, L = P[to]._L;
         if (tUp < 2.5 && hUp < 2.5 && d) { // pianta a terra: tallone a terra e punta alla stessa lunghezza, parallela al suolo
@@ -2527,7 +2660,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   };
   // suolo = punto più basso dei piedi nei primi 0,3 s; centro inquadratura = metà gamba all'inizio (fisso)
   const giu = (y, g) => y != null && g != null && Math.abs(g - y) * cmx < 2.5; // drop jump: fotogrammi con tutto il piede sulle pedane
-  const P0 = (dj ? R.filter(r => giu(r.ty, gT) && giu(r.p?.[4]?.[1], gH)).slice(-Math.round(0.3 * a.fps)) : R.slice(Math.max(0, i0), Math.max(0, i0) + Math.round(0.3 * a.fps))).map(pose).filter(Boolean);
+  const P0 = (dj ? R.filter(r => giu(r.ty, gT) && giu(taTallone(r), gH)).slice(-Math.round(0.3 * a.fps)) : R.slice(Math.max(0, i0), Math.max(0, i0) + Math.round(0.3 * a.fps))).map(pose).filter(Boolean);
   floorY = taMed(P0.map(P => Math.max(P[3][1], P[4][1], ...(unaGamba(taCur.tipo) ? [] : [P[8][1], P[9][1]])))) ?? 0.9;
   const cx0 = taMed(P0.map(P => (P[0][0] + P[3][0]) / 2)) ?? 0, cz0 = taMed(P0.map(P => P[0][2])) ?? 0;
   // inquadratura fissa che contiene tutto il salto: dall'anca più alta al suolo
@@ -3100,7 +3233,7 @@ async function taPdf() {
   section(g2, "Metodo", null, y2); y2 += 34;
   const note = [
     ["Ripresa", `Video ${a.fps} fps dalla camera laterale dell'iPad, punti del corpo da MediaPipe Pose, lato ${p.lato === "DX" ? "destro" : "sinistro"}.`],
-    ["Altezza", "g · tempo di volo² / 8. Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo)."],
+    ["Altezza", `g · tempo di volo² / 8. ${a.pie ? "Stacco (1 cm) e atterraggio (2,5 cm) sulla punta della scarpa, seguita nell'immagine." : "Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo)."}`],
     ["Scala", `Centimetri dalla tibia dell'atleta${p.misura === "pedane" ? ", misurata con le pedane VALD" : ""}. Frame non affidabili scartati e stimati.`],
     dj ? ["Contatto", "Tempo di contatto e RSI non sono nel report: a 60 fps il video non basta, si leggono dalle pedane."] : ["Spinta", "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana."],
     ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
