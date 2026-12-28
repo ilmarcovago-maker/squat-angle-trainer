@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.8";
+const BUILD = "54.9";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -2368,12 +2368,25 @@ function taClean(ana, tibiaCm) {
 // Eventi sulla punta del piede (il tallone si alza prima dello stacco): volo sicuro = punta ≥6 cm sopra il suolo per ≥3 frame;
 // stacco = primo frame in aria (punta >2,5 cm sul suolo di partenza); atterraggio = primo frame con la punta entro 2,5 cm dal suolo
 // d'arrivo (il piede può atterrare un po' più avanti/indietro); conferma: ginocchio ≥140° allo stacco e all'atterraggio.
-// Inizio (SJ) = da quando l'anca sale senza fermarsi fino allo stacco; CMJ = l'anca si muove dalla posizione iniziale.
+// Inizio (SJ) = da quando l'anca sale senza fermarsi fino allo stacco; CMJ = il ginocchio comincia a piegarsi (taInizio).
 // Piede seguito sull'immagine: a terra la punta balla meno di 3 mm, quindi lo stacco è 1 cm sopra il livello tenuto nella spinta (j = primo frame oltre 2,5 cm)
 function taStacco(ana, j) {
   const R = ana.rows, y = i => R[i]?.ty ?? null, g = ana.pie ? taMed([3, 4, 5, 6, 7, 8].map(k => y(j - k))) : null; if (g == null) return j;
   while (j > 0 && y(j - 1) != null && (g - y(j - 1)) * (ana.cmPx || 0.33) > 1) j--;
   return j;
+}
+// Inizio del CMJ: ultimo fotogramma col ginocchio ancora entro 3° dal livello in piedi. Si risale dal punto in cui è più piegato prima dello
+// stacco finché non si distende più (0,15 s senza guadagnare 1,5°): l'assestamento dei primi fotogrammi e i dondolii in piedi non contano.
+// Il ginocchio e non l'anca, che comincia a scendere circa 0,07 s dopo.
+function taInizio(ana, stc) {
+  if (stc == null) return null;
+  const k = ana.rows.map(r => r.k), fps = ana.fps; let b = null; // b = ginocchio più piegato negli ultimi 0,8 s
+  for (let j = Math.max(0, stc - Math.round(0.8 * fps)); j <= stc; j++) if (k[j] != null && (b == null || k[j] < k[b])) b = j;
+  if (b == null) return null;
+  let m = b, i = b; // m = in piedi, i = inizio
+  for (let j = b; j >= 0 && m - j <= 0.15 * fps; j--) if (k[j] != null && k[j] - k[m] > 1.5) m = j;
+  while (i > m && !(k[i] != null && k[m] - k[i] <= 3)) i--;
+  return i;
 }
 function taEvents(ana, prova) {
   if (colBox(prova.tipo)) return taEventsDj(ana);
@@ -2397,12 +2410,8 @@ function taEvents(ana, prova) {
     const kOk = i => i == null || R[i].k == null || R[i].k >= 140;
     if (!kOk(ev.stc) || !kOk(ev.att)) ana.warn = "Stacco/atterraggio da controllare (ginocchio piegato)";
   } else ana.warn = "Volo non trovato: segna stacco e atterraggio a mano";
-  const lim = ev.stc ?? n;
-  if (!conAng(prova.tipo)) {
-    const hip0 = taMed(hy.slice(0, 3)), dh = hy.map(v => v == null || hip0 == null ? null : Math.abs(v - hip0) * s);
-    let i0 = dh.findIndex((v, i) => i < lim && v != null && v > 1);
-    if (i0 >= 0) { while (i0 > 0 && (dh[i0 - 1] ?? 0) > 0.3) i0--; ev.ini = i0; }
-  } else if (ev.stc != null) { // SJ: risalendo dallo stacco finché l'anca sale ad almeno 0,25 cm per frame (15 cm/s)
+  if (!conAng(prova.tipo)) ev.ini = taInizio(ana, ev.stc);
+  else if (ev.stc != null) { // SJ: risalendo dallo stacco finché l'anca sale ad almeno 0,25 cm per frame (15 cm/s)
     const vel = j => hy[j - 1] == null || hy[j + 1] == null ? null : (hy[j - 1] - hy[j + 1]) / 2 * s;
     let i0 = ev.stc; while (i0 > 1 && (vel(i0 - 1) ?? 0) > 0.25) i0--;
     ev.ini = i0;
@@ -2490,6 +2499,17 @@ function taEsito(p) {
   else if (conAng(p.tipo)) { const c = taCm(a); if (c && c.cm >= 1) { ok = false; mot = `Contromovimento: l'anca scende di ${String(c.cm).replace(".", ",")} cm prima della spinta`; } }
   p.valida = ok; p.motivo = mot;
 }
+// Regole che lavorano sulle curve (54.9: inizio del CMJ, contromovimento dell'SJ). Le prove analizzate prima si correggono quando si leggono,
+// senza rileggere il video; un evento spostato a mano resta dov'è.
+const TA_REGOLE = 1;
+function taIniCmj(p) {
+  const a = p.ana; if (conAng(p.tipo) || conCon(p.tipo) || a.ev.ini !== a.auto?.ini) return;
+  a.ev.ini = a.auto.ini = taInizio(a, a.ev.stc);
+}
+function taRegole(p) {
+  if (!p?.ana?.ev || !taFatta(p) || p.ana.reg === TA_REGOLE) return p;
+  taIniCmj(p); p.ana.res = taResults(p.ana); p.ana.reg = TA_REGOLE; taEsito(p); return p;
+}
 async function taSaveAna(prova) {
   const ana = prova.ana; tgRighe.delete(prova.client_id);
   await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { Object.assign(g.result, { ana, tibia_cm: prova.tibia_cm ?? null, femore_cm: prova.femore_cm ?? null, valida: prova.valida, motivo: prova.motivo, live_valida: prova.live_valida, live_motivo: prova.live_motivo }); st.put(g.result); } }; });
@@ -2507,7 +2527,7 @@ async function taList() {
   const all = taAth ? await tdbTx("readonly", st => st.index("atleta").getAll(taAth.id)).catch(() => []) : [];
   const cnt = {}; for (const p of all || []) { const d = new Date(p.ts).toDateString(); cnt[d] = (cnt[d] || 0) + 1; }
   taDays = Object.keys(cnt).sort((a, b) => new Date(b) - new Date(a)).map(d => [d, cnt[d]]);
-  return (all || []).filter(p => new Date(p.ts).toDateString() === taDay).sort((a, b) => a.ts < b.ts ? -1 : 1);
+  return (all || []).filter(p => new Date(p.ts).toDateString() === taDay).map(taRegole).sort((a, b) => a.ts < b.ts ? -1 : 1);
 }
 async function taRenderList(sel) {
   const list = await taList(), box = document.getElementById("taList");
@@ -2540,8 +2560,7 @@ async function taCalcola(prova, opt) { // analisi completa di una prova: curve, 
   const tieni = (r, o) => { if (o?.auto && Object.keys(o.auto).some(k => o.ev[k] !== o.auto[k])) { Object.assign(r.ev, o.ev); Object.assign(r.auto, o.auto); } };
   if (aRimbalzi(prova.tipo)) { taRimbalzi(ana); if (old?.rim?.length === ana.rim.length) ana.rim.forEach((r, i) => tieni(r, old.rim[i])); }
   else { ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; tieni(ana, old); }
-  ana.res = taResults(ana);
-  prova.ana = ana; taEsito(prova); await taSaveAna(prova);
+  prova.ana = ana; taRegole(prova); await taSaveAna(prova);
 }
 async function taLoad(id) {
   taStop();
@@ -2563,7 +2582,7 @@ async function taLoad(id) {
       if (!landmarker) { busy.textContent = "Carico il modello…"; await loadModel(); }
       taFg = true; try { await taCalcola(prova); } finally { taFg = false; }
       taRenderList(id);
-    } else if (!("live_valida" in prova)) { taEsito(prova); await taSaveAna(prova); taRenderList(id); } // prove già analizzate: esito dal video una volta
+    }
     taHeadRender(prova);
   } catch (e) { if (taCur === prova) busy.textContent = `Errore: ${e.message || e}`; return; }
   if (taCur !== prova) return;
@@ -2790,11 +2809,11 @@ function taHipWin(a) { // finestra stretta: inizio −0,1 s … atterraggio +0,1
   const i0 = e.con ?? e.ini ?? (e.stc != null ? e.stc - f(0.3) : 0), i1 = e.att != null ? e.att + f(0.15) : (e.amm ?? n - 1);
   return [Math.max(0, i0 - f(0.1)), Math.min(n - 1, i1)];
 }
-function taCm(a) { // contromovimento (miotatico) nei 0,3 s prima dell'inizio: discesa massima dell'anca (cm) e calo del ginocchio (°)
+function taCm(a) { // SJ, contromovimento (miotatico) nei 0,3 s prima dell'inizio: discesa massima dell'anca (cm, hy cresce verso il basso) e calo del ginocchio (°)
   const R = a.rows, i = a.ev.ini, s = a.cmPx; if ("con" in a.ev || i == null || !s || R[i].hy == null) return null;
   let cm = 0, deg = 0, at = i, kMax = null;
   for (let j = Math.max(0, i - Math.round(0.3 * a.fps)); j <= i; j++) {
-    if (R[j].hy != null && (R[j].hy - R[i].hy) * s > cm) { cm = (R[j].hy - R[i].hy) * s; at = j; }
+    if (R[j].hy != null && (R[i].hy - R[j].hy) * s > cm) { cm = (R[i].hy - R[j].hy) * s; at = j; }
     if (R[j].k != null) { kMax = kMax == null ? R[j].k : Math.max(kMax, R[j].k); deg = Math.max(deg, kMax - R[j].k); }
   }
   return { cm: Math.round(cm * 10) / 10, deg: Math.round(deg * 10) / 10, at };
@@ -2810,7 +2829,8 @@ function taHip() {
   const a = taCur?.ana; if (!a) return;
   const c = taHipEl, [g, W, H] = taCtx2(c); if (!g) return;
   const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
-  const R = a.rows, e = a.ev, s = a.cmPx, cmv = taCm(a);
+  const R = a.rows, e = a.ev, s = a.cmPx, cmj = !conAng(taCur.tipo) && !conCon(taCur.tipo), cmv = cmj ? null : taCm(a);
+  const ib = e.ini != null && e.stc != null ? taBasso(R, e.ini, e.stc) : e.ini ?? e.stc; // da qui l'anca sale (nel CMJ all'inizio si è ancora in piedi)
   let [w0, w1] = taHipWin(a); if (cmv && cmv.cm >= 1) w0 = Math.max(0, Math.min(w0, cmv.at - 3));
   const ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null;
   font(12); g.textBaseline = "top";
@@ -2850,9 +2870,10 @@ function taHip() {
     g.strokeStyle = col; g.lineWidth = 2; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(X(a0), Y(f.q + f.p * a0)); g.lineTo(X(a1), Y(f.q + f.p * a1)); g.stroke(); g.restore();
     vals.push([col, nome, (f.p * a.fps / 100).toFixed(2).replace(".", ","), "m/s"]);
   };
-  seg(e.ini ?? e.stc, pk[0], "#30d158", "Salita");
+  seg(ib, pk[0], "#30d158", "Salita");
   seg(pk[0], e.att, "#ff9f0a", "Discesa");
   vals.push(["#bf5af2", "Picco", pk[1].toFixed(1).replace(".", ","), "cm"]);
+  if (cmj && e.ini != null) vals.push(["#8b8d94", "Contromovimento", (-d(ib)).toFixed(1).replace(".", ","), "cm"]); // CMJ: profondità della discesa
   if (cmv) {
     vals.push([cmv.cm >= 1 ? "#ff453a" : "#8b8d94", "Contromovimento", String(cmv.cm).replace(".", ","), "cm"]);
     if (cmv.cm >= 1 && cmv.at >= w0) { const v = d(cmv.at); if (v != null) { g.strokeStyle = "#ff453a"; g.lineWidth = 2.5; const x = X(cmv.at), y = Y(v); g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); } }
@@ -2898,7 +2919,7 @@ taHipEl.addEventListener("click", e => {
 function taSpinta(a) {
   const R = a.rows, e = a.ev, n = R.length; if (e.stc == null) return null;
   const i0 = e.ini ?? Math.max(0, e.stc - Math.round(0.5 * a.fps)), is = e.stc;
-  let ik = null; for (let i = i0; i <= is; i++) if (R[i]?.k != null && (ik == null || R[i].k > R[ik].k)) ik = i;
+  let ik = null; for (let i = taBasso(R, i0, is); i <= is; i++) if (R[i]?.k != null && (ik == null || R[i].k > R[ik].k)) ik = i; // dal punto più basso: nel CMJ si parte col ginocchio già disteso
   const at = i => i == null ? null : R[i]?.a ?? null, kt = i => i == null ? null : R[i]?.k ?? null;
   const ap = at(i0) != null && at(is) != null ? at(is) - at(i0) : null, apk = at(i0) != null && at(ik) != null ? at(ik) - at(i0) : null;
   return { i0, ik, is, k0: kt(i0), a0: at(i0), kk: kt(ik), ak: at(ik), ks: kt(is), as: at(is), ap, apk, dms: ik == null ? null : Math.round((R[is].t - R[ik].t) * 1000),
@@ -3026,7 +3047,7 @@ $("taRimBox").addEventListener("click", async e => {
 document.getElementById("taEv").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !taCur?.ana) return;
   if (b.id === "taMove") {
-    taCur.ana.ev[taSel] = taIdx; taCur.ana.res = taResults(taCur.ana); taEsito(taCur); taHeadRender(taCur);
+    taCur.ana.ev[taSel] = taIdx; if (taSel === "stc") taIniCmj(taCur); taCur.ana.res = taResults(taCur.ana); taEsito(taCur); taHeadRender(taCur);
     await taSaveAna(taCur); taRenderEv(); taRenderList(taCur.client_id); return;
   }
   taSel = b.dataset.k; const i = taCur.ana.ev[taSel];
@@ -3235,7 +3256,7 @@ async function taPdf() {
     ["Ripresa", `Video ${a.fps} fps dalla camera laterale dell'iPad, punti del corpo da MediaPipe Pose, lato ${p.lato === "DX" ? "destro" : "sinistro"}.`],
     ["Altezza", `g · tempo di volo² / 8. ${a.pie ? "Stacco (1 cm) e atterraggio (2,5 cm) sulla punta della scarpa, seguita nell'immagine." : "Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo)."}`],
     ["Scala", `Centimetri dalla tibia dell'atleta${p.misura === "pedane" ? ", misurata con le pedane VALD" : ""}. Frame non affidabili scartati e stimati.`],
-    dj ? ["Contatto", "Tempo di contatto e RSI non sono nel report: a 60 fps il video non basta, si leggono dalle pedane."] : ["Spinta", "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana."],
+    dj ? ["Contatto", "Tempo di contatto e RSI non sono nel report: a 60 fps il video non basta, si leggono dalle pedane."] : ["Spinta", conAng(p.tipo) ? "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana." : "Da quando il ginocchio inizia a piegarsi allo stacco. Il contraction time di riferimento resta quello della pedana."],
     ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
     ["Gamba 3D", "Profondità stimata con una sola camera. Piede = malleolo → punta, appoggiato quando la punta tocca il suolo."],
   ];
@@ -3287,7 +3308,7 @@ const tgRighe = new Map(); // client_id → riga leggera (senza video né curve)
 const tgKo = new Set();    // prove che non si sono potute analizzare
 const bgLibero = () => bg.on && !document.hidden && !taFg && !!landmarker && !(camLive() && !taOpen && !tgOpen && (testOn || !covered()));
 const attesa = ms => new Promise(r => setTimeout(r, ms));
-const tgLeggi = id => tdbTx("readonly", st => st.get(id));
+const tgLeggi = id => tdbTx("readonly", st => st.get(id)).then(taRegole);
 
 function tgRiga(p) {
   const a = taFatta(p) ? p.ana : null, R = a?.rows, e = a?.ev, r = { id: p.client_id, ts: p.ts, giorno: new Date(p.ts).toDateString(), atletaId: p.atleta_id, atleta: p.atleta, scartata: !!p.scartata, video: !!p.video, fatta: !!a,
