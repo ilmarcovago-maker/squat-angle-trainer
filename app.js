@@ -1,78 +1,11 @@
-// SQUAT ANGLE TRAINER — Step 1: camera, scheletro, angolo ginocchio live
+// SQUAT ANGLE TRAINER — camera, scheletro, angolo ginocchio live, serie, test salto
 import { FilesetResolver, PoseLandmarker }
   from "./vendor/mediapipe/vision_bundle.mjs"; // tasks-vision 1.3.0, copia locale
 
-// Tutto servito dal repo (niente CDN): con il service worker l'app parte anche offline
-const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
-const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
-
-// ---------- Aggiornamenti ----------
-// La versione nuova del service worker resta in attesa: pallino rosso sull'ingranaggio e si applica
-// solo con "Aggiorna ora". All'apertura dell'app la pagina è già nuova (navigazione dalla rete),
-// quindi un SW in attesa trovato all'avvio si attiva subito, senza ricaricare.
-const updBtn = document.getElementById("updBtn"), setBox = document.getElementById("setBox");
-const updTxt = document.getElementById("updTxt"), updNow = document.getElementById("updNow");
-let updReg = null, updAsked = false;
-function updUi() {
-  const ready = !!updReg?.waiting;
-  updBtn.classList.toggle("dot", ready);
-  updTxt.textContent = ready ? "Nuova versione disponibile" : `Versione ${BUILD} · aggiornata`;
-  updNow.textContent = ready ? "Aggiorna ora" : "Controlla";
-  updNow.classList.toggle("ready", ready);
-}
-updBtn.addEventListener("click", () => { setBox.classList.toggle("hidden"); updUi(); mvUi(); }); // ingranaggio = pannello Impostazioni
-// ---------- Scelta modalità: TEST / ALLENAMENTO ----------
-// All'apertura si sceglie sempre (non si ricorda). ALLENAMENTO = app di sempre, invariata.
-const modeScreen = document.getElementById("modeScreen"), testScreen = document.getElementById("testScreen");
-function showMode() { testScreen.classList.add("hidden"); modeScreen.classList.remove("hidden"); }
-document.getElementById("modeTrain").addEventListener("click", () => modeScreen.classList.add("hidden"));
-document.getElementById("modeTest").addEventListener("click", () => { modeScreen.classList.add("hidden"); testScreen.classList.remove("hidden"); });
-document.getElementById("testBack").addEventListener("click", showMode);
-document.getElementById("modeBtn").addEventListener("click", () => {
-  let busy = false;
-  try { busy = active; } catch {}
-  if (busy) { updTxt.textContent = "Termina la serie, poi cambia modalità"; return; }
-  setBox.classList.add("hidden"); showMode();
-});
-// Aggiornamento anche nella schermata iniziale: copia testo e stato di quello delle Impostazioni
-const modeUpdTxt = document.getElementById("modeUpdTxt"), modeUpdBtn = document.getElementById("modeUpdBtn");
-function modeUpdSync() {
-  modeUpdTxt.textContent = updTxt.textContent; modeUpdBtn.textContent = updNow.textContent;
-  modeUpdBtn.disabled = updNow.disabled; modeUpdBtn.classList.toggle("ready", updNow.classList.contains("ready"));
-}
-new MutationObserver(modeUpdSync).observe(updTxt, { childList: true, characterData: true, subtree: true });
-new MutationObserver(modeUpdSync).observe(updNow, { childList: true, attributes: true });
-modeUpdBtn.addEventListener("click", () => updNow.click());
-updNow.addEventListener("click", () => {
-  if (!updReg?.waiting) { updTxt.textContent = "Controllo…"; updReg?.update().catch(() => {}).finally(() => setTimeout(updUi, 1500)); return; }
-  let busy = false;
-  try { busy = active; } catch {}
-  if (busy) { updTxt.textContent = "Termina la serie, poi aggiorna"; return; }
-  updAsked = true;
-  updNow.disabled = true; updTxt.textContent = "Aggiorno…";
-  updReg.waiting.postMessage("skipWaiting");
-});
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").then(r => {
-    updReg = r;
-    if (r.waiting) r.waiting.postMessage("skipWaiting"); // avvio: pagina già nuova, attiva in silenzio
-    r.addEventListener("updatefound", () => {
-      const sw = r.installing;
-      sw?.addEventListener("statechange", () => { if (sw.state === "installed") updUi(); });
-    });
-    r.update().catch(() => {});
-    // l'app installata spesso riprende dal background senza ricaricarsi: controllo anche al ritorno
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") r.update().catch(() => {}); });
-    updUi();
-  }).catch(e => console.warn("SW non registrato", e));
-  // Ricarica solo se l'aggiornamento l'ha chiesto l'utente
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (updAsked) location.reload(); updUi(); });
-}
-
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
-// è nuovo, l'app si bloccherebbe su "Caricamento modello". 1° tentativo: ricarica. 2°: svuota la cache
-// dell'app (non le serie) e ricarica. 3°: messaggio.
-const BUILD = "53.4";
+// è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
+// ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
+const BUILD = "54";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -88,6 +21,126 @@ if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   throw new Error("Pagina e codice di versioni diverse");
 }
 sessionStorage.removeItem("sat_rl");
+
+// Tutto servito dal repo (niente CDN): con il service worker l'app parte anche offline
+const WASM_URL  = new URL("./vendor/mediapipe/wasm", import.meta.url).href;
+const MODEL_URL = new URL("./models/pose_landmarker_full.task", import.meta.url).href;
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const num = (v, d = 2) => v == null || !isFinite(v) ? "–" : Number(v).toFixed(d).replace(".", ","); // numeri all'italiana (solo a schermo)
+const cm1 = v => num(v, 1).replace(",0", ""); // 40,3 · 41
+// Campi numerici larghi quanto il numero scritto (Safari non lo fa da solo)
+const FIT = ["barIn", "tibiaIn", "femIn", "bodyIn", "tsTibia", "tsFem", "tsArto"].map($), fitC = document.createElement("canvas").getContext("2d");
+function fitIns() {
+  for (const el of FIT) {
+    el.classList.toggle("lungo", el.value.length > 4); // 142,5
+    const s = getComputedStyle(el); fitC.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const w = Math.ceil(fitC.measureText(el.value || el.placeholder || "0").width + 2);
+    el.style.width = (el === document.activeElement ? Math.max(w, el.clientWidth) : w) + "px"; // mentre si scrive non si stringe
+  }
+}
+for (const ev of ["input", "change", "focusout"]) document.addEventListener(ev, e => { if (FIT.includes(e.target)) setTimeout(fitIns); });
+addEventListener("resize", fitIns);
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const isToday = ts => new Date(ts).toDateString() === new Date().toDateString();
+
+// ---------- Avviso breve in basso, con pulsante facoltativo ----------
+let toastT = 0, toastOn = null;
+function toast(txt, { btn = "", on = null, ms = 3500, ko = false } = {}) {
+  const el = $("toast");
+  el.querySelector("span").textContent = txt; el.querySelector("button").textContent = btn;
+  const sopra = ["modeScreen", "testScreen", "anaOverlay", "taOv", "athOverlay", "serOverlay", "setBox"].some(id => !$(id).classList.contains("hidden"));
+  el.classList.toggle("ko", ko); el.classList.toggle("qui", !sopra); el.classList.remove("hidden"); toastOn = on; // in allenamento sta sulla camera, mai sul pannello
+  el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms);
+}
+const toastOff = () => $("toast").classList.add("hidden");
+$("toast").querySelector("button").addEventListener("click", () => { toastOff(); toastOn?.(); });
+
+// ---------- Aggiornamenti ----------
+// La versione nuova del service worker resta in attesa: pallino rosso sull'ingranaggio e si applica
+// solo con "Aggiorna ora". All'apertura dell'app la pagina è già nuova (navigazione dalla rete),
+// quindi un SW in attesa trovato all'avvio si attiva subito, senza ricaricare.
+const updBtn = document.getElementById("updBtn"), setBox = document.getElementById("setBox");
+const updTxt = document.getElementById("updTxt"), updNow = document.getElementById("updNow");
+let updReg = null, updAsked = false;
+function updUi() {
+  const ready = !!updReg?.waiting;
+  updBtn.classList.toggle("dot", ready);
+  updTxt.textContent = ready ? "Nuova versione disponibile" : `Versione ${BUILD}${updReg ? " · aggiornata" : ""}`;
+  updNow.textContent = ready ? "Aggiorna ora" : "Controlla";
+  updNow.classList.toggle("ready", ready);
+}
+updBtn.addEventListener("click", () => { setBox.classList.remove("hidden"); updUi(); mvUi(); misUi(); }); // impostazioni
+$("setClose").addEventListener("click", () => setBox.classList.add("hidden"));
+setBox.addEventListener("click", e => { if (e.target === setBox) setBox.classList.add("hidden"); });
+
+// ---------- Schermata iniziale: Allenamento / Test salto / Analisi ----------
+// All'apertura si sceglie sempre (non si ricorda).
+const modeScreen = document.getElementById("modeScreen"), testScreen = document.getElementById("testScreen");
+function showMode() { testScreen.classList.add("hidden"); modeScreen.classList.remove("hidden"); homeUi(); }
+$("modeTrain").addEventListener("click", () => { modeScreen.classList.add("hidden"); startCam(); });
+$("modeTest").addEventListener("click", () => { modeScreen.classList.add("hidden"); testScreen.classList.remove("hidden"); tsRender(); });
+$("modeAna").addEventListener("click", () => athlete ? openAnalysis(athlete) : openMosaic("analisi"));
+$("testBack").addEventListener("click", showMode);
+$("homeBtn").addEventListener("click", showMode); // durante la serie non si vede
+$("hmSend").addEventListener("click", () => syncSeries());
+function homeUi() { // testi vivi sotto i titoli
+  const all = loadSeries(), oggi = athlete ? all.filter(s => isToday(s.ts) && ofAthlete(s, athlete)) : [];
+  $("hmTrain").textContent = athlete ? `${athlete.cognome}${oggi.length ? ` · ${oggi.length} serie oggi` : ""}` : "Squat, ripetizioni e velocità";
+  $("hmTest").textContent = testAthlete ? `${testAthlete.cognome} · ${testCfg.tipo === "CMJ" ? "CMJ" : "SJ " + testCfg.ang + "°"}` : "SJ e CMJ con video";
+  $("hmAna").textContent = athlete ? `${athlete.cognome} · carico, velocità, massimale` : "Carico, velocità, massimale";
+  const on = !!localStorage.getItem(TOKEN_KEY), mv = $("hmMv");
+  mv.textContent = on ? "MV collegato" : "MV non collegato"; mv.className = "chip " + (on ? "ok" : "");
+  const n = all.filter(x => x.athleteId != null && !x.sent).length, b = $("hmSend");
+  b.classList.toggle("hidden", !n || !on); b.querySelector("span").textContent = `Invia ${n} serie a MV`;
+  modeUpdSync();
+}
+// Aggiornamento anche nella schermata iniziale: copia testo e stato di quello delle Impostazioni
+const modeUpdTxt = document.getElementById("modeUpdTxt"), modeUpdBtn = document.getElementById("modeUpdBtn");
+function modeUpdSync() {
+  modeUpdTxt.textContent = updTxt.textContent; modeUpdBtn.textContent = updNow.textContent;
+  modeUpdBtn.disabled = updNow.disabled; modeUpdBtn.classList.toggle("ready", updNow.classList.contains("ready"));
+}
+new MutationObserver(modeUpdSync).observe(updTxt, { childList: true, characterData: true, subtree: true });
+new MutationObserver(modeUpdSync).observe(updNow, { childList: true, attributes: true });
+modeUpdBtn.addEventListener("click", () => updNow.click());
+updNow.addEventListener("click", () => {
+  if (!updReg?.waiting) {
+    updTxt.textContent = "Controllo…";
+    Promise.resolve(updReg?.update()).catch(() => {}).finally(() => setTimeout(updUi, 1500));
+    return;
+  }
+  let busy = false;
+  try { busy = active; } catch {}
+  if (busy) { updTxt.textContent = "Termina la serie, poi aggiorna"; return; }
+  updAsked = true;
+  updNow.disabled = true; updTxt.textContent = "Aggiorno…";
+  updReg.waiting.postMessage("skipWaiting");
+});
+updUi();
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").then(r => {
+    updReg = r;
+    if (r.waiting) r.waiting.postMessage("skipWaiting"); // avvio: pagina già nuova, attiva in silenzio
+    r.addEventListener("updatefound", () => {
+      const sw = r.installing;
+      sw?.addEventListener("statechange", async () => {
+        if (sw.state !== "installed") return;
+        // appena riaperta l'app la pagina è già quella nuova: si attiva in silenzio, senza chiedere "Aggiorna ora"
+        const ks = await caches.keys().catch(() => []);
+        if (r.waiting && ks.filter(k => k.startsWith("sat-")).pop() === `sat-v${BUILD}`) r.waiting.postMessage("skipWaiting"); else updUi();
+      });
+    });
+    r.update().catch(() => {});
+    // l'app installata spesso riprende dal background senza ricaricarsi: controllo anche al ritorno
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") r.update().catch(() => {}); });
+    updUi();
+  }).catch(e => console.warn("SW non registrato", e));
+  // Ricarica solo se l'aggiornamento l'ha chiesto l'utente
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (updAsked) location.reload(); updUi(); });
+}
 
 // Chiede al browser di non cancellare i dati salvati (serie) in automatico
 navigator.storage?.persist?.().then(ok => console.log("Storage persistente:", ok)).catch(() => {});
@@ -111,9 +164,7 @@ const ctx    = canvas.getContext("2d");
 const angEl  = document.getElementById("ang");
 const sideEl = document.getElementById("side");
 const fpsEl  = document.getElementById("fps");
-const btn    = document.getElementById("startBtn");
-const overlay = document.getElementById("overlay");
-const statusEl = document.getElementById("status");
+const camMsg = document.getElementById("camMsg"), statusEl = document.getElementById("status"), retryBtn = document.getElementById("startBtn");
 
 let landmarker = null;
 let threshold = 90;   // soglia beep (°)
@@ -142,10 +193,14 @@ const SEG_TOL = 0.15;    // scarto frame se femore/tibia cambiano > 15% dalla me
 const SEG_N = 15;        // frame buoni usati per la mediana
 let segBuf = [];         // [[femorePx, tibiaPx], ...] del lato corrente
 let segBad = 0;
-let lastLeg = null;      // ultimo arto disegnato (per i frame scartati)          // frame scartati di fila
+let lastLeg = null;      // ultimo arto disegnato (per i frame scartati)
 let fpsCount = 0, fpsT0 = performance.now();
 
-function setStatus(msg) { statusEl.textContent = msg; }
+// Avviso al centro della camera: avvio, caricamento del modello, errore (con Riprova)
+function camState(msg, err = false) {
+  camMsg.classList.toggle("hidden", !msg); statusEl.textContent = msg || "";
+  camMsg.querySelector(".spin").classList.toggle("hidden", err); retryBtn.classList.toggle("hidden", !err);
+}
 
 // ---------- Modello ----------
 async function initModel() {
@@ -191,6 +246,7 @@ async function startCamera() {
   // Il canvas lavora alla risoluzione nativa del video: niente distorsione d'aspetto
   canvas.width  = video.videoWidth;
   canvas.height = video.videoHeight;
+  camView.fit();
 }
 
 // Se l'iPad ruota, la risoluzione del video cambia
@@ -198,8 +254,49 @@ video.addEventListener("resize", () => {
   if (video.videoWidth && video.videoHeight) {
     canvas.width  = video.videoWidth;
     canvas.height = video.videoHeight;
+    camView.fit();
   }
 });
+
+// ---------- Vista ----------
+// L'immagine riempie lo spazio in altezza e si taglia solo ai lati, seguendo l'atleta in orizzontale.
+// Riguarda solo lo schermo: modello e calcoli usano sempre il fotogramma intero. full = fotogramma intero a vista.
+// I disegni (gamba, barra, pedane) stanno su un canvas a parte, alla risoluzione dello schermo.
+class View {
+  constructor(box, cam, ovl, anchor = 0.5) {
+    Object.assign(this, { box, cam, ovl, anchor, ctx: ovl.getContext("2d"), x: 0.5, moving: false, full: false, k: 0, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 });
+    new ResizeObserver(() => this.fit()).observe(box);
+  }
+  fit() {
+    const w = this.box.clientWidth, h = this.box.clientHeight, W = this.cam.width, H = this.cam.height;
+    if (!w || !h || !W || !H) return;
+    this.dpr = Math.min(2, window.devicePixelRatio || 1); this.w = w; this.h = h;
+    const ow = Math.round(w * this.dpr), oh = Math.round(h * this.dpr);
+    if (this.ovl.width !== ow || this.ovl.height !== oh) { this.ovl.width = ow; this.ovl.height = oh; }
+    this.k = this.full ? Math.min(w / W, h / H) : h / H;
+    this.cam.style.width = `${W * this.k}px`; this.cam.style.height = `${H * this.k}px`;
+    this.place();
+  }
+  place() {
+    const iw = this.cam.width * this.k, ih = this.cam.height * this.k;
+    this.ox = iw <= this.w ? (this.w - iw) / 2 : clamp(this.w * this.anchor - this.x * iw, this.w - iw, 0);
+    this.oy = (this.h - ih) / 2;
+    this.cam.style.transform = `translate3d(${this.ox}px, ${this.oy}px, 0)`;
+  }
+  follow(x) { // x dell'atleta (0-1): si muove solo se esce dalla zona centrale, senza tremolii
+    if (this.full || x == null || !this.k) return;
+    const d = (x - this.x) * this.cam.width * this.k;
+    if (Math.abs(d) > 48) this.moving = true;
+    if (!this.moving) return;
+    this.x += (x - this.x) * 0.07; if (Math.abs(d) < 3) this.moving = false;
+    this.place();
+  }
+  setFull(on) { if (this.full !== on) { this.full = on; this.fit(); } }
+  pt(p) { return [p.x * this.cam.width * this.k + this.ox, p.y * this.cam.height * this.k + this.oy]; }      // 0-1 → schermo
+  px(u, v) { return [u * this.k + this.ox, v * this.k + this.oy]; }                                            // px del video → schermo
+  clear() { this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.ctx.clearRect(0, 0, this.w, this.h); return this.ctx; }
+}
+const camView = new View($("camWrap"), canvas, $("ovl"), 0.56); // un po' a destra: a sinistra c'è l'angolo
 
 // ---------- Angolo ----------
 // Angolo interno anca-ginocchio-caviglia in gradi (180 = estensione completa).
@@ -255,52 +352,55 @@ function fmt(a) { return a == null ? "--" : `${Math.round(a)}°`; }
 
 // ---------- Disegno (solo arto inferiore lato camera) ----------
 const FOOT = { SX: [29, 31], DX: [30, 32] }; // tallone, punta
-const COL = "#ffcc00";
+const C_THIGH = "#0a84ff", C_SHANK = "#64d2ff", C_KNEE = "#ffd60a", C_OK = "#30d158", C_FOOT = "#e9e9ee"; // stessi colori della gamba 3D
 
-function px(p) { return [p.x * canvas.width, p.y * canvas.height]; }
-
+// Linee con bordo scuro sotto: si leggono su muro chiaro, legno e pantaloni neri
+function strokeLine(g, pts, col, w) {
+  const path = () => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); };
+  g.lineCap = g.lineJoin = "round";
+  path(); g.strokeStyle = "rgba(0,0,0,.45)"; g.lineWidth = w + 5; g.stroke();
+  path(); g.strokeStyle = col; g.lineWidth = w; g.stroke();
+}
+function joint(g, p, r, col) {
+  g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill(); g.lineWidth = r * 0.5; g.strokeStyle = col; g.stroke();
+}
 function drawLeg(lm, idx, s, angle) {
-  const [H, K, A] = idx.map(i => px(lm[i]));
-  const u = canvas.height / 120; // spessori proporzionali alla risoluzione
-  const chain = [H, K, A];
-  const footOk = FOOT[s].every(i => (lm[i].visibility ?? 0) >= MIN_VIS);
-  const [He, Ft] = FOOT[s].map(i => px(lm[i]));
-
-  ctx.save();
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-
-  // Arco dell'angolo al ginocchio (lato interno)
+  const g = camView.ctx, u = clamp(camView.h / 820, 0.6, 1.5);
+  const [H, K, A] = idx.map(i => camView.pt(lm[i])), hit = angle != null && angle <= threshold; // sotto la soglia la gamba diventa verde
+  g.save();
+  // arco dell'angolo al ginocchio (lato interno)
   if (angle != null) {
-    const a1 = Math.atan2(H[1] - K[1], H[0] - K[0]);
-    const a2 = Math.atan2(A[1] - K[1], A[0] - K[0]);
+    const a1 = Math.atan2(H[1] - K[1], H[0] - K[0]), a2 = Math.atan2(A[1] - K[1], A[0] - K[0]);
     let d = a2 - a1;
     while (d > Math.PI) d -= 2 * Math.PI;
     while (d < -Math.PI) d += 2 * Math.PI;
-    const r = 6 * u;
-    ctx.beginPath();
-    ctx.moveTo(K[0], K[1]);
-    ctx.arc(K[0], K[1], r, a1, a1 + d, d < 0);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(255,204,0,0.35)";
-    ctx.fill();
+    const r = 58 * u;
+    g.beginPath(); g.moveTo(K[0], K[1]); g.arc(K[0], K[1], r, a1, a1 + d, d < 0); g.closePath();
+    g.fillStyle = hit ? "rgba(48,209,88,.34)" : "rgba(255,214,10,.26)"; g.fill();
+    g.beginPath(); g.arc(K[0], K[1], r, a1, a1 + d, d < 0); g.lineWidth = 4 * u; g.lineCap = "round"; g.strokeStyle = hit ? C_OK : C_KNEE; g.stroke();
   }
-
-  // Segmenti: contorno scuro + linea colorata
-  const path = () => {
-    ctx.beginPath();
-    chain.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-    if (footOk) { ctx.moveTo(A[0], A[1]); ctx.lineTo(He[0], He[1]); ctx.lineTo(Ft[0], Ft[1]); ctx.lineTo(A[0], A[1]); }
-  };
-  path(); ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 2.2 * u; ctx.stroke();
-  path(); ctx.strokeStyle = COL; ctx.lineWidth = 1.3 * u; ctx.stroke();
-
-  // Articolazioni
-  for (const [x, y] of chain) {
-    ctx.beginPath(); ctx.arc(x, y, 1.6 * u, 0, 2 * Math.PI);
-    ctx.fillStyle = "#fff"; ctx.fill();
-    ctx.lineWidth = 0.6 * u; ctx.strokeStyle = COL; ctx.stroke();
+  if (FOOT[s].every(i => (lm[i].visibility ?? 0) >= MIN_VIS)) {
+    const [He, Ft] = FOOT[s].map(i => camView.pt(lm[i]));
+    strokeLine(g, [A, He, Ft, A], hit ? C_OK : C_FOOT, 4 * u);
   }
-  ctx.restore();
+  strokeLine(g, [K, A], hit ? C_OK : C_SHANK, 8 * u);
+  strokeLine(g, [H, K], hit ? C_OK : C_THIGH, 8 * u);
+  joint(g, H, 7 * u, hit ? C_OK : C_THIGH); joint(g, A, 7 * u, hit ? C_OK : C_SHANK); joint(g, K, 9 * u, hit ? C_OK : C_KNEE);
+  g.restore();
+}
+// Barra della profondità a sinistra: 180° in alto, tacca sulla soglia, pallino = angolo di adesso
+function drawGauge(angle) {
+  const g = camView.ctx, h = camView.h, lo = Math.min(60, threshold - 20), x = 36;
+  const top = $("hud").offsetTop + $("hud").offsetHeight + 34, bot = Math.min(h - 40, top + 560); if (bot - top < 120) return;
+  const Y = a => top + (bot - top) * clamp((180 - a) / (180 - lo), 0, 1), hit = angle != null && angle <= threshold, W = 12;
+  const bar = (y0, y1, col) => { g.beginPath(); g.moveTo(x, y0); g.lineTo(x, Math.max(y0 + 0.1, y1)); g.strokeStyle = col; g.stroke(); };
+  g.save(); g.lineCap = "round"; g.lineWidth = W + 5; bar(top, bot, "rgba(0,0,0,.38)");
+  g.lineWidth = W; bar(top, bot, "rgba(255,255,255,.24)");
+  if (angle != null) bar(top, Y(angle), hit ? C_OK : C_KNEE);
+  const yt = Y(threshold); g.lineWidth = 4; g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(x - 14, yt); g.lineTo(x + 22, yt); g.stroke();
+  g.font = '700 19px ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif'; g.textBaseline = "middle"; g.fillStyle = "#fff"; g.shadowColor = "rgba(0,0,0,.8)"; g.shadowBlur = 8; g.fillText(`${threshold}°`, x + 32, yt + 1); g.shadowBlur = 0;
+  if (angle != null) joint(g, [x, Y(angle)], 12, hit ? C_OK : C_KNEE);
+  g.restore();
 }
 
 // ---------- Sessione: soglia + beep ----------
@@ -308,30 +408,42 @@ const thrValEl = document.getElementById("thrVal");
 const sessBtn  = document.getElementById("sessBtn");
 const repsEl   = document.getElementById("reps");
 
-function setThreshold(v) {
+// Soglia, recupero, velocità minima e carico si ricordano per ogni atleta (profilo); l'ultimo valore usato fa da base
+const THR_KEY = "sat_thr", REC_KEY = "sat_rec";
+function setThreshold(v, save = true) {
   threshold = Math.max(THR_MIN, Math.min(THR_MAX, v));
   thrValEl.textContent = `${threshold}°`;
+  localStorage.setItem(THR_KEY, String(threshold));
+  if (save) saveProfile({ thr: threshold });
 }
 document.getElementById("thrMinus").addEventListener("click", () => setThreshold(threshold - THR_STEP));
 document.getElementById("thrPlus").addEventListener("click",  () => setThreshold(threshold + THR_STEP));
 
+const sidePanel = $("sidePanel");
+function popEl(el) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); } // piccolo scatto quando il numero cambia
 sessBtn.addEventListener("click", () => {
   // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") audioCtx.resume();
+  if (audioCtx.state !== "running") audioCtx.resume(); // anche "interrupted" (iPad bloccato, chiamata)
   if (!active && voiceOn && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("")); // sblocca la voce su iOS
+  if (!active && !video.srcObject) { startCam(); return; } // camera spenta o negata: prima quella
   if (!active && !training && !startTraining()) return; // la serie parte dentro un allenamento
   active = !active;
   armed = true;
+  sidePanel.classList.toggle("live", active); // il pannello diventa il tabellone della serie
   if (active) {
-    stopRecovery();
+    setRoiEdit(false); stopRecovery();
     reps = 0; repMins = []; repVels = []; repVmax = []; concPts = []; repPows = []; powEl.textContent = "--"; curMin = Infinity; bottom = null; shankPx = [];
-    velEl.textContent = "--";
-    repsEl.textContent = "0";
+    velEl.textContent = "--"; velEl.style.color = "";
+    repsEl.textContent = "0"; $("lvMin").textContent = "--"; $("lvMax").textContent = "--";
+    $("lvAth").textContent = athlete?.cognome || ""; $("lvKg").textContent = barKg ? `${cm1(barKg)} kg` : "senza carico";
+    $("lvVmin").textContent = vminTarget ? `min ${num(vminTarget)}` : "";
     hideSummary();
   } else {
+    misEndSerie(); // misura con le pedane arrivata durante la serie: prima di salvare
+    const vuota = reps === 0;
     saveSeries();
-    startRecovery();
+    if (vuota) toast("Nessuna ripetizione: serie non salvata"); else startRecovery();
   }
   if (active) serieStart = Date.now();
   renderTraining();
@@ -344,14 +456,15 @@ sessBtn.addEventListener("click", () => {
 const BEEP_KEY = "sat_beep";
 let beepOn = localStorage.getItem(BEEP_KEY) !== "0";
 const beepBtn = document.getElementById("beepBtn");
-function beepUi() { beepBtn.textContent = beepOn ? "On" : "Off"; beepBtn.classList.toggle("on", beepOn); }
+function swUi(b, on) { b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
+function beepUi() { swUi(beepBtn, beepOn); }
 beepUi();
 beepBtn.addEventListener("click", () => { beepOn = !beepOn; localStorage.setItem(BEEP_KEY, beepOn ? "1" : "0"); beepUi(); });
 // Voce "Più veloce" on/off (Impostazioni)
 const VOICE_KEY = "sat_voice";
 let voiceOn = localStorage.getItem(VOICE_KEY) !== "0";
 const voiceBtn = document.getElementById("voiceBtn");
-function voiceUi() { voiceBtn.textContent = voiceOn ? "On" : "Off"; voiceBtn.classList.toggle("on", voiceOn); }
+function voiceUi() { swUi(voiceBtn, voiceOn); }
 voiceUi();
 voiceBtn.addEventListener("click", () => { voiceOn = !voiceOn; localStorage.setItem(VOICE_KEY, voiceOn ? "1" : "0"); voiceUi(); });
 function speak(txt) {
@@ -384,10 +497,15 @@ tibiaIn.value = tibiaCm;
 tibiaIn.addEventListener("change", () => {
   const v = Number(tibiaIn.value);
   if (v >= 20 && v <= 70) {
-    tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); saveProfile({ tibiaCm: v, tibiaPending: true });
+    tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); saveProfile({ tibiaCm: v, tibiaPending: true, ...misMano() });
     if (athlete) tibiaToMv(athlete.id, v);
   }
-  else tibiaIn.value = tibiaCm;
+  else tibiaIn.value = loadProfile().tibiaCm || "";
+});
+const femIn = $("femIn"); // femore: solo sull'iPad (in MV non c'è il campo)
+femIn.addEventListener("change", () => {
+  const v = Number(femIn.value);
+  if (v >= 20 && v <= 70) saveProfile({ femoreCm: v, ...misMano() }); else renderAthlete();
 });
 // Potenza media concentrica = (bilanciere + peso corporeo) × g × velocità media
 const powEl = document.getElementById("pow");
@@ -408,12 +526,13 @@ bodyIn.addEventListener("change", () => {
   if (v >= 0 && v <= 200) { bodyKg = v; localStorage.setItem(BODY_KEY, String(v)); saveProfile({ bodyKg: v }); }
   else bodyIn.value = bodyKg;
 });
-bindKg("barIn",  BAR_KEY,  () => barKg,  v => barKg = v, 400);
+bindKg("barIn",  BAR_KEY,  () => barKg,  v => { barKg = v; saveProfile({ barKg: v }); }, 400);
 // Bilanciere: ± 2,5 kg (dischi più piccoli tipici)
-function stepBar(d) {
-  const v = Math.max(0, Math.min(400, Math.round((barKg + d) * 2) / 2));
-  barKg = v; document.getElementById("barIn").value = v; localStorage.setItem(BAR_KEY, String(v));
+function setBar(v, save = true) {
+  barKg = v; document.getElementById("barIn").value = v; fitIns(); localStorage.setItem(BAR_KEY, String(v));
+  if (save) saveProfile({ barKg: v });
 }
+function stepBar(d) { setBar(Math.max(0, Math.min(400, Math.round((barKg + d) * 2) / 2))); }
 document.getElementById("barMinus").addEventListener("click", () => stepBar(-2.5));
 document.getElementById("barPlus").addEventListener("click", () => stepBar(2.5));
 function powerOf(v) {
@@ -462,14 +581,16 @@ function checkThreshold(angle, lm, idx, hipYn) {
     repVels.push(v == null ? null : Math.round(v * 100) / 100);
     const vm = concentricVmax();
     repVmax.push(vm == null ? null : Math.round(vm * 100) / 100);
-    velEl.textContent = v == null ? "--" : v.toFixed(2);
+    velEl.textContent = v == null ? "--" : num(v); velEl.style.color = vminTarget && v != null ? velColor(v) : "";
+    $("lvMax").textContent = repVmax.some(x => x != null) ? num(Math.max(...repVmax.filter(x => x != null))) : "--";
+    $("lvMin").textContent = `${Math.min(...repMins)}°`;
     if (vminTarget > 0 && v != null && v < vminTarget) speak("Più veloce");
     renderLiveBars();
     const p = powerOf(v);
     repPows.push(p == null ? null : Math.round(p));
     powEl.textContent = p == null ? "--" : String(Math.round(p));
     curMin = Infinity; bottom = null; shankPx = []; concPts = [];
-    repsEl.textContent = String(reps);
+    repsEl.textContent = String(reps); popEl(repsEl); popEl(velEl);
   }
 }
 
@@ -490,25 +611,26 @@ function loadSeriesRaw() {
 }
 function saveSeries() {
   if (reps === 0) return; // niente serie vuote
-  const all = loadSeries();
+  const all = loadSeries(), pr0 = loadProfile();
   const meanVel = mean(repVels, 2);
   all.push({ cid: newId(), ts: new Date().toISOString(), reps, threshold, side, repMins: [...repMins],
              repVels: [...repVels], meanVel, tibiaCm, athlete: athlete?.cognome || "", athleteId: athlete?.id ?? null, trainingId: training?.id ?? null,
              repVmax: [...repVmax], vmin: vminTarget || null, maxVmax: repVmax.some(x => x != null) ? Math.max(...repVmax.filter(x => x != null)) : null,
-             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0) });
+             bodyKg, barKg, repPows: [...repPows], meanPow: mean(repPows, 0),
+             misura: !pr0.tibiaCm ? "nessuna" : pr0.mis?.src || "mano" }); // da dove viene la tibia ("nessuna" = 40 cm provvisori)
   try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); }
   catch (e) { console.error("Salvataggio serie fallito", e); }
   if (training) { training.series++; training.reps += reps; saveTraining(); }
   const mp = mean(repPows, 0);
-  showSummary(`Serie ${training ? training.series : ""} · ${athlete?.cognome || ""}`, [
-    [meanVel == null ? "--" : meanVel.toFixed(2), "vel. media m/s"],
+  showSummary(athlete?.cognome || "", [
+    [meanVel == null ? "--" : num(meanVel), "velocità media m/s"],
     [mp == null ? "--" : String(mp), "potenza media W"],
-    [String(reps), "ripetizioni"], [barKg ? String(barKg) : "–", "carico kg"]], { bars: [...repVels], btn: "Prossima serie", nextAth: true });
+    [String(reps), "ripetizioni"], [barKg ? cm1(barKg) : "–", "carico kg"]], { sub: `Serie ${training ? training.series : ""}${pr0.tibiaCm ? "" : " · tibia provvisoria 40 cm"}`, bars: [...repVels], btn: "Prossima serie", nextAth: true });
   document.querySelector("#summary .quad > div b").style.color = vminTarget && meanVel != null ? velColor(meanVel) : "";
-  // Profilo atleta: tibia + angolo minimo più basso + velocità massima più alta
+  // Profilo atleta: angolo minimo più basso + velocità massima più alta
   const pr = loadProfile();
   const vms = repVmax.filter(x => x != null);
-  saveProfile({ tibiaCm,
+  saveProfile({
     minAng: Math.min(pr.minAng ?? Infinity, ...repMins),
     vmax: vms.length ? Math.max(pr.vmax ?? 0, ...vms) : pr.vmax ?? null });
   renderSeries();
@@ -536,27 +658,42 @@ function saveProfile(patch) {
   try { localStorage.setItem(PROFILES_KEY, JSON.stringify(all)); } catch (e) { console.error(e); }
   renderAthlete();
 }
+const ofAthlete = (s, a) => s.athleteId != null ? s.athleteId === a.id : s.athlete === (a.cognome || a.nickname); // serie di quell'atleta
+function avatar(img, ini, a) { // foto oppure iniziale
+  const f = a && fotoUrl(a.foto);
+  img.classList.toggle("hidden", !f); if (f) img.src = f;
+  ini.textContent = a ? (a.cognome || a.nickname || "?")[0] : "";
+}
 function renderAthlete() {
-  athName.textContent = athlete ? athlete.cognome : "Scegli";
-  const f = athlete && fotoUrl(athlete.foto);
-  athImg.classList.toggle("hidden", !f);
-  if (f) athImg.src = f;
+  athName.textContent = athlete ? athlete.cognome : "Scegli l'atleta";
+  avatar(athImg, $("athIni"), athlete);
+  const pr = loadProfile(), bits = [];
+  if (pr.minAng != null && isFinite(pr.minAng)) bits.push(`${pr.minAng}°`);
+  if (pr.vmax != null) bits.push(`${num(pr.vmax)} m/s`);
+  athProf.textContent = bits.length ? "Record " + bits.join(" · ") : "";
+  if (document.activeElement !== femIn) femIn.value = pr.femoreCm || "";
+  const auto = pr.mis?.src === "pedane"; // pallino verde: misurate con le pedane
+  tibiaIn.closest("label").className = auto && pr.tibiaCm ? "auto" : athlete && !pr.tibiaCm ? "miss" : ""; femIn.closest("label").className = auto && pr.femoreCm ? "auto" : "";
+  fitIns();
+}
+// Valori dell'atleta scelto: mai quelli del precedente
+function applyProfile() {
   const pr = loadProfile();
-  const bits = [];
-  if (pr.minAng != null && isFinite(pr.minAng)) bits.push(`angolo min ${pr.minAng}°`);
-  if (pr.vmax != null) bits.push(`vel max ${pr.vmax.toFixed(2)} m/s`);
-  athProf.textContent = bits.length ? "Record: " + bits.join(" · ") : "";
-  athProf.classList.toggle("hidden", !bits.length);
+  tibiaCm = pr.tibiaCm || 40; tibiaIn.value = pr.tibiaCm || ""; // senza misura: 40 cm provvisori, campo vuoto
+  if (pr.tibiaCm) localStorage.setItem(TIBIA_KEY, String(tibiaCm));
+  bodyKg = pr.bodyKg ?? 0; bodyIn.value = pr.bodyKg != null ? bodyKg : "";
+  if (pr.bodyKg != null) localStorage.setItem(BODY_KEY, String(bodyKg));
+  if (pr.vminTarget != null) setVmin(pr.vminTarget, false);
+  if (pr.thr) setThreshold(pr.thr, false);
+  if (pr.rec) setRec(pr.rec, false);
+  setBar(pr.barKg ?? (athlete ? loadSeries().filter(s => ofAthlete(s, athlete)).pop()?.barKg : 0) ?? 0, false); // ultimo carico usato
+  misReset();
 }
 function selectAthlete(g) {
   if (training && training.athleteId !== g.id) stopTraining(false); // cambio atleta = chiude il suo allenamento
   athlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
   localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
-  const pr = loadProfile();
-  if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; localStorage.setItem(TIBIA_KEY, String(tibiaCm)); }
-  if (pr.bodyKg != null) { bodyKg = pr.bodyKg; bodyIn.value = bodyKg; localStorage.setItem(BODY_KEY, String(bodyKg)); }
-  else { bodyKg = 0; bodyIn.value = ""; } // mai il peso dell'atleta precedente
-  if (pr.vminTarget != null) setVmin(pr.vminTarget, false);
+  toastOff(); applyProfile();
   renderAthlete();
   renderSeries();
   athOverlay.classList.add("hidden");
@@ -575,24 +712,36 @@ async function bodyFromMv(id) {
     const row = (await r.json()).find(b => Number(b.peso) > 0);
     if (!row || athlete?.id !== id) return;
     const kg = Math.round(Number(row.peso) * 10) / 10;
-    bodyKg = kg; bodyIn.value = kg; localStorage.setItem(BODY_KEY, String(kg));
+    bodyKg = kg; bodyIn.value = kg; fitIns(); localStorage.setItem(BODY_KEY, String(kg));
     saveProfile({ bodyKg: kg });
     bodyIn.title = "Ultima BIA in MV: " + String(row.data).slice(0, 10);
   } catch {}
 }
+function pickTile(g) { if (athMode === "analisi") openAnalysis(g); else if (athMode === "test") selectTestAthlete(g); else selectAthlete(g); }
+const avaHtml = g => { const f = fotoUrl(g.foto); return `<span class="ava">${f ? `<img src="${esc(f)}" alt="">` : ""}${esc((g.cognome || g.nickname || "?")[0])}</span>`; };
 function renderGrid(list) {
   athGrid.innerHTML = "";
   const extra = loadExtra().filter(x => !list.some(g => g.id === x.id)); // atleti di prova: non sono nella rosa MV
   const sorted = [...list, ...extra].sort((a, b) => (a.cognome || "").localeCompare(b.cognome || "", "it"));
+  const cur = athMode === "test" ? testAthlete : athlete;
   for (const g of sorted) {
     const b = document.createElement("button");
-    b.className = "tile" + (athlete?.id === g.id ? " sel" : "");
-    const f = fotoUrl(g.foto);
-    b.innerHTML = (f ? `<img src="${esc(f)}" alt="">` : `<div class="noimg">${esc((g.cognome || "?")[0])}</div>`) +
-      `<span>${esc(g.cognome || g.nickname || "")}</span>` + (g.prova ? `<small class="prova">prova</small>` : "");
-    b.addEventListener("click", () => athMode === "analisi" ? openAnalysis(g) : athMode === "test" ? selectTestAthlete(g) : selectAthlete(g));
+    b.className = "tile" + (cur?.id === g.id ? " sel" : "");
+    b.innerHTML = avaHtml(g) + `<span>${esc(g.cognome || g.nickname || "")}</span>` + (g.prova ? `<small class="prova">di prova</small>` : "");
+    b.addEventListener("click", () => pickTile(g));
     athGrid.appendChild(b);
   }
+  // In cima chi si è allenato oggi, dall'ultimo: nelle rotazioni il cambio è un tocco
+  const box = $("athTodayRow"), day = new Map();
+  if (athMode === "scegli") for (const s of loadSeries()) if (s.athleteId != null && isToday(s.ts)) { const d = day.get(s.athleteId) || { n: 0 }; d.n++; d.ts = s.ts; d.kg = s.barKg; day.set(s.athleteId, d); }
+  box.innerHTML = "";
+  for (const [id, d] of [...day].sort((a, b) => a[1].ts < b[1].ts ? 1 : -1)) {
+    const g = sorted.find(x => x.id === id); if (!g) continue;
+    const b = document.createElement("button"); b.className = "tday";
+    b.innerHTML = avaHtml(g) + `<span><b>${esc(g.cognome || g.nickname || "")}</b><small>${d.n} serie${d.kg ? ` · ${cm1(d.kg)} kg` : ""}</small></span>`;
+    b.addEventListener("click", () => pickTile(g)); box.appendChild(b);
+  }
+  $("athToday").classList.toggle("hidden", !box.children.length);
 }
 function showLogin(msg) {
   mvLogin.classList.remove("hidden");
@@ -658,11 +807,12 @@ const mvBtn = document.getElementById("mvBtn");
 function mvUi() {
   const on = !!localStorage.getItem(TOKEN_KEY);
   mvBtn.textContent = on ? "Esci" : "Accedi";
-  document.getElementById("mvMsg").textContent = on ? "Connesso" : "Non connesso";
+  document.getElementById("mvMsg").textContent = on ? "Collegato: rosa, pesi e tibie da MV" : "Non collegato";
+  if (!modeScreen.classList.contains("hidden")) homeUi();
 }
 mvBtn.addEventListener("click", () => {
   if (localStorage.getItem(TOKEN_KEY)) { localStorage.removeItem(TOKEN_KEY); mvUi(); return; }
-  openMosaic("scegli"); showLogin();
+  setBox.classList.add("hidden"); openMosaic("scegli"); showLogin();
 });
 document.getElementById("mvLoginBtn").addEventListener("click", async () => {
   const username = document.getElementById("mvUser").value.trim();
@@ -680,6 +830,8 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
     loadRoster(true);
   } catch (e) { athMsg.textContent = "MV Performance non raggiungibile (" + e.message + ")"; }
 });
+$("mvUser").addEventListener("keydown", e => { if (e.key === "Enter") $("mvPass").focus(); }); // Invio della tastiera
+$("mvPass").addEventListener("keydown", e => { if (e.key === "Enter") { $("mvPass").blur(); $("mvLoginBtn").click(); } });
 // ---------- Allenamento: Start/Stop per atleta, contiene le serie ----------
 const TRAIN_KEY = "sat_training", TRAINS_KEY = "sat_trainings";
 const trainInfo = document.getElementById("trainInfo");
@@ -691,7 +843,7 @@ function saveTraining() {
   renderTraining();
 }
 function startTraining() {
-  if (!athlete) { athOverlay.classList.remove("hidden"); loadRoster(false); return false; }
+  if (!athlete) { openMosaic("scegli"); return false; }
   training = { id: Date.now(), athleteId: athlete.id, athlete: athlete.cognome, start: new Date().toISOString(), series: 0, reps: 0 };
   saveTraining();
   return true;
@@ -714,15 +866,15 @@ function stopTraining(nextAthlete = true) {
   if (!nextAthlete) return; // cambio atleta dal mosaico: l'atleta nuovo lo imposta selectAthlete
   athlete = null;
   localStorage.removeItem(ATHLETE_KEY);
-  renderAthlete();
+  applyProfile(); renderAthlete();
   renderSeries();
   openMosaic("scegli");
 }
 const sumEl = document.getElementById("summary");
 const sumBars = document.getElementById("sumBars"), sumRec = document.getElementById("sumRec");
-// Quadrante sullo schermo: cells = 4 coppie [valore, etichetta]; bars = velocità per ripetizione (solo serie)
-function showSummary(title, cells, { bars = null, btn = "Chiudi", nextAth = false } = {}) {
-  document.getElementById("sumName").textContent = title;
+// Resoconto sulla camera: cells = 4 coppie [valore, etichetta]; bars = velocità per ripetizione (solo serie)
+function showSummary(title, cells, { sub = "", bars = null, btn = "Chiudi", nextAth = false } = {}) {
+  document.getElementById("sumName").textContent = title; $("sumSub").textContent = sub;
   document.querySelectorAll("#summary .quad > div").forEach((d, k) => {
     d.querySelector("b").textContent = cells[k][0]; d.querySelector("b").style.color = ""; d.querySelector("span").textContent = cells[k][1];
   });
@@ -731,58 +883,53 @@ function showSummary(title, cells, { bars = null, btn = "Chiudi", nextAth = fals
   sumEl.classList.remove("hidden");
   if (bars) drawBars(sumBars, bars);
   document.getElementById("sumNext").classList.toggle("hidden", !nextAth);
-  sumRec.textContent = "";
+  sumRec.classList.add("hidden");
 }
 function hideSummary() {
   sumEl.classList.add("hidden");
-  if (recTimer) cdEl.classList.remove("hidden"); // il recupero torna al centro
+  if (recTimer) cdEl.classList.remove("hidden"); // il recupero resta in basso sulla camera
 }
 document.getElementById("sumClose").addEventListener("click", hideSummary); // Prossima serie: il recupero continua
 document.getElementById("sumNext").addEventListener("click", () => { hideSummary(); stopTraining(true); });
 // Grafico a barre delle velocità medie per ripetizione: verde sopra la minima, rosso sotto
-function velColor(v) { return !vminTarget || v == null ? "#ffffff" : v >= vminTarget ? "#30d158" : "#ff453a"; }
+function velColor(v) { return !vminTarget || v == null ? "#f5f5f7" : v >= vminTarget ? "#30d158" : "#ff4d57"; }
 function drawBars(cv, vels) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  if (!W || !H) return;
+  if (!W || H < 70) return; // troppo basso per le barre (telefono)
   cv.width = W * dpr; cv.height = H * dpr;
   const c = cv.getContext("2d");
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-  const n = Math.max(vels.length, 6), top = 18, bot = 18, h = H - top - bot;
-  const vmax = Math.max(0.4, vminTarget * 1.25, ...vels.filter(v => v != null)) ;
-  const bw = W / n, y = v => top + h - (v / vmax) * h;
-  c.font = "600 11px -apple-system, system-ui, sans-serif"; c.textAlign = "center";
-  vels.forEach((v, k) => {
-    const x = k * bw + bw * 0.18, w = bw * 0.64;
-    c.fillStyle = velColor(v); c.globalAlpha = v == null ? 0.25 : 0.9;
-    const yy = v == null ? top + h - 3 : y(v);
-    c.beginPath(); c.roundRect ? c.roundRect(x, yy, w, top + h - yy, 3) : c.rect(x, yy, w, top + h - yy); c.fill();
-    c.globalAlpha = 1; c.fillStyle = "#fff";
-    if (v != null) c.fillText(v.toFixed(2), x + w / 2, yy - 4);
-    c.globalAlpha = 0.6; c.fillText(String(k + 1), x + w / 2, H - 4); c.globalAlpha = 1;
-  });
+  const n = Math.max(vels.length, 6), top = 32, bot = 28, px = 12, h = H - top - bot;
+  const vmax = Math.max(0.4, vminTarget * 1.25, ...vels.filter(v => v != null));
+  const bw = (W - 2 * px) / n, y = v => top + h - (v / vmax) * h, w = Math.min(bw * 0.62, 54), F = "ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif";
+  c.textAlign = "center";
   if (vminTarget) { // linea della velocità minima
-    c.strokeStyle = "rgba(255,255,255,.7)"; c.setLineDash([4, 4]); c.lineWidth = 1;
-    c.beginPath(); c.moveTo(0, y(vminTarget)); c.lineTo(W, y(vminTarget)); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = "rgba(255,255,255,.4)"; c.setLineDash([3, 6]); c.lineCap = "round"; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(px, y(vminTarget)); c.lineTo(W - px, y(vminTarget)); c.stroke(); c.setLineDash([]);
   }
+  vels.forEach((v, k) => {
+    const x = px + k * bw + (bw - w) / 2, yy = v == null ? top + h - 4 : y(v), r = Math.min(9, w / 3, top + h - yy);
+    c.fillStyle = velColor(v); c.globalAlpha = v == null ? 0.25 : 1;
+    c.beginPath(); c.roundRect ? c.roundRect(x, yy, w, top + h - yy, [r, r, 3, 3]) : c.rect(x, yy, w, top + h - yy); c.fill();
+    c.globalAlpha = 1; c.font = `700 ${bw < 40 ? 12 : 15}px ${F}`; c.fillStyle = "#f5f5f7";
+    if (v != null) c.fillText(num(v), x + w / 2, yy - 8);
+    c.font = `500 13px ${F}`; c.fillStyle = "#8b8d96"; c.fillText(String(k + 1), x + w / 2, H - 9);
+  });
 }
 const liveBars = document.getElementById("liveBars");
 function renderLiveBars() {
-  liveBars.classList.toggle("hidden", !active || !repVels.length);
-  if (active && repVels.length) drawBars(liveBars, repVels);
+  if (active) drawBars(liveBars, repVels);
 }
 
-// Il tempo scorre SOLO durante una serie (durata della serie); fuori dalla serie restano serie e rep di oggi
+// Il tempo scorre SOLO durante una serie (durata della serie); fuori dalla serie restano le rep dell'allenamento
 let serieStart = 0;
 function renderTraining() {
   clearInterval(trainTick); trainTick = null;
   trainInfo.classList.toggle("hidden", !training);
   if (!training) return;
-  const tot = `${training.series} serie · ${training.reps} rep`;
-  if (!active) { trainInfo.textContent = tot; return; }
-  const upd = () => {
-    const sec = Math.max(0, Math.round((Date.now() - serieStart) / 1000));
-    trainInfo.textContent = `Serie in corso ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · ${tot}`;
-  };
+  trainInfo.textContent = training.series ? `${training.reps} rep` : ""; // le serie sono numerate nell'elenco
+  if (!active) return;
+  const upd = () => { $("lvT").textContent = mmss(Math.max(0, Math.round((Date.now() - serieStart) / 1000))); };
   upd(); trainTick = setInterval(upd, 1000);
 }
 
@@ -790,18 +937,18 @@ let athMode = "scegli"; // il mosaico serve a scegliere l'atleta o ad aprire la 
 function openMosaic(mode) {
   athMode = mode;
   document.getElementById("athTitle").textContent = mode === "analisi" ? "Analisi · scegli l'atleta" : "Scegli l'atleta";
-  athOverlay.classList.toggle("top", mode === "test"); // in TEST il mosaico sta sopra la schermata TEST
-  athOverlay.classList.remove("hidden"); loadRoster(false);
+  athOverlay.classList.toggle("top", mode === "test" || !modeScreen.classList.contains("hidden") || !anaEl.classList.contains("hidden")); // sopra TEST, inizio e Analisi
+  athMsg.textContent = ""; mvLogin.classList.add("hidden"); athNew.classList.add("hidden");
+  athOverlay.classList.remove("hidden"); athOverlay.scrollTop = 0; loadRoster(false);
 }
 athBtn.addEventListener("click", () => openMosaic("scegli"));
-document.getElementById("anaBtn").addEventListener("click", () => openMosaic("analisi"));
+document.getElementById("anaBtn").addEventListener("click", () => athlete ? openAnalysis(athlete) : openMosaic("analisi"));
 
 // ---------- Analisi atleta: valori medi, carico-velocità con massimale stimato, andamento ----------
 const MVT = 0.30; // velocità media al massimale (m/s) per la stima dell'1RM
 const anaEl = document.getElementById("anaOverlay");
-document.getElementById("anaBack").addEventListener("click", () => { anaEl.classList.add("hidden"); openMosaic("analisi"); });
+document.getElementById("anaBack").addEventListener("click", () => openMosaic("analisi"));
 document.getElementById("anaClose").addEventListener("click", () => anaEl.classList.add("hidden"));
-function fmt2(v) { return v == null ? "–" : v.toFixed(2); }
 // Retta velocità = a + b·carico sulle serie con carico > 0; 1RM dove la retta scende a MVT
 function loadVelFit(ser) {
   const pts = ser.filter(x => x.barKg > 0 && x.meanVel != null).map(x => [x.barKg, x.meanVel]);
@@ -814,74 +961,95 @@ function loadVelFit(ser) {
   if (!(b < 0)) return { pts, ok: false, why: "la velocità non cala con il carico" };
   return { pts, ok: true, a, b, r2, rm: (MVT - a) / b };
 }
-function svgLoadVel(f) {
-  const W = 520, H = 300, L = 46, R = 16, T = 16, B = 38;
+const niceStep = (max, n) => { for (const s of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 5, 10, 20, 25, 50, 100]) if (max / s <= n) return s; return 200; };
+const vCol = (v, vm) => !vm || v == null ? "#0a84ff" : v >= vm ? "#30d158" : "#ff4d57";
+function svgAxisY(yMax, Y, x0, x1) {
+  let g = ""; const st = niceStep(yMax, 6);
+  for (let y = 0; y <= yMax + 1e-9; y += st) g += `<line x1="${x0}" x2="${x1}" y1="${Y(y)}" y2="${Y(y)}" class="gl"/><text x="${x0 - 9}" y="${Y(y) + 4}" text-anchor="end">${num(y)}</text>`;
+  return g;
+}
+function svgLoadVel(f, vm) {
+  const W = 540, H = 310, L = 44, R = 20, T = 26, B = 42;
   const xs = f.pts.map(p => p[0]), ys = f.pts.map(p => p[1]);
-  const xMax = Math.max(...xs, f.ok ? f.rm : 0) * 1.08 || 100, yMax = Math.max(...ys, 0.5) * 1.15;
+  const xMax = Math.max(...xs, f.ok ? f.rm : 0) * 1.1 || 100, yMax = Math.max(...ys, 0.5) * 1.15;
   const X = x => L + x / xMax * (W - L - R), Y = y => T + (1 - y / yMax) * (H - T - B);
-  let g = "";
-  for (let k = 0; k <= 4; k++) { const y = yMax * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" class="gl"/><text x="${L - 8}" y="${Y(y) + 4}" class="ax" text-anchor="end">${y.toFixed(2)}</text>`; }
-  for (let k = 0; k <= 4; k++) { const x = xMax * k / 4; g += `<text x="${X(x)}" y="${H - B + 18}" class="ax" text-anchor="middle">${Math.round(x)}</text>`; }
-  g += `<text x="${(L + W - R) / 2}" y="${H - 4}" class="ax" text-anchor="middle">carico kg</text>`;
-  g += `<line x1="${L}" x2="${W - R}" y1="${Y(MVT)}" y2="${Y(MVT)}" class="mvt"/><text x="${L + 6}" y="${Y(MVT) - 6}" class="ax">${MVT.toFixed(2)} m/s</text>`;
+  let g = svgAxisY(yMax, Y, L, W - R); const sx = niceStep(xMax, 7);
+  for (let x = 0; x <= xMax; x += sx) g += `<text x="${X(x)}" y="${H - B + 21}" text-anchor="middle">${x}</text>`;
+  g += `<text x="${W - R}" y="${H - 3}" text-anchor="end">carico kg</text>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${Y(MVT)}" y2="${Y(MVT)}" class="mvt"/><text x="${L + 6}" y="${Y(MVT) + 17}">${num(MVT)} m/s</text>`;
   if (f.ok) {
-    const x0 = Math.max(Math.min(...xs) * 0.5, (yMax * 0.98 - f.a) / f.b, 0), x1 = f.rm;
-    g += `<line x1="${X(x0)}" y1="${Y(f.a + f.b * x0)}" x2="${X(x1)}" y2="${Y(MVT)}" class="fit"/>`;
-    g += `<circle cx="${X(x1)}" cy="${Y(MVT)}" r="7" class="rm"/>`;
+    const x0 = Math.max(Math.min(...xs) * 0.5, (yMax * 0.98 - f.a) / f.b, 0), l = `x1="${X(x0)}" y1="${Y(f.a + f.b * x0)}" x2="${X(f.rm)}" y2="${Y(MVT)}"`;
+    g += `<line ${l} class="halo"/><line ${l} class="fit"/>`;
   }
-  for (const [x, y] of f.pts) g += `<circle cx="${X(x)}" cy="${Y(y)}" r="5" class="pt" style="fill:${vminTarget ? velColor(y) : "#0a84ff"}"/>`;
+  for (const [x, y] of f.pts) g += `<circle cx="${X(x)}" cy="${Y(y)}" r="6.5" class="pt" style="fill:${vm ? vCol(y, vm) : "#f5f5f7"}"/>`;
+  if (f.ok) {
+    const t = `${Math.round(f.rm)} kg`, w = t.length * 7.4 + 18, x = Math.min(W - R - w, X(f.rm) - w / 2);
+    g += `<circle cx="${X(f.rm)}" cy="${Y(MVT)}" r="8" class="rm"/><rect x="${x}" y="${Y(MVT) - 40}" width="${w}" height="24" rx="12" class="pl"/><text x="${x + w / 2}" y="${Y(MVT) - 23.5}" text-anchor="middle" class="plt">${t}</text>`;
+  }
   return `<svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg>`;
 }
-function svgTrend(ser) {
-  const last = ser.slice(-24), W = 520, H = 300, L = 46, R = 10, T = 16, B = 38;
-  const yMax = Math.max(0.5, vminTarget * 1.25, ...last.map(x => x.meanVel || 0)) * 1.15;
-  const Y = y => T + (1 - y / yMax) * (H - T - B), bw = (W - L - R) / Math.max(last.length, 8);
-  let g = "";
-  for (let k = 0; k <= 4; k++) { const y = yMax * k / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" class="gl"/><text x="${L - 8}" y="${Y(y) + 4}" class="ax" text-anchor="end">${y.toFixed(2)}</text>`; }
-  let prevDay = "";
+function svgTrend(ser, vm) {
+  const last = ser.slice(-24), W = 540, H = 310, L = 44, R = 10, T = 26, B = 42;
+  const yMax = Math.max(0.5, (vm || 0) * 1.25, ...last.map(x => x.meanVel || 0)) * 1.12;
+  const Y = y => T + (1 - y / yMax) * (H - T - B), bw = (W - L - R) / Math.max(last.length, 8), w = Math.min(bw * 0.64, 30);
+  let g = svgAxisY(yMax, Y, L, W - R), prevDay = "", lastX = -99;
   last.forEach((x, k) => {
-    const v = x.meanVel, cx = L + k * bw + bw / 2, w = bw * 0.62, y = v == null ? Y(0) - 2 : Y(v);
-    g += `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="${Y(0) - y}" rx="3" style="fill:${vminTarget ? velColor(v) : "#0a84ff"};opacity:${v == null ? .25 : .9}"><title>${x.barKg || 0} kg · ${x.reps} rep · ${fmt2(v)} m/s</title></rect>`;
-    const day = new Date(x.ts).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
-    if (day !== prevDay) { g += `<text x="${cx}" y="${H - B + 18}" class="ax" text-anchor="middle">${day}</text>`; prevDay = day; }
+    const v = x.meanVel, cx = L + k * bw + bw / 2, y = v == null ? Y(0) - 2 : Y(v);
+    g += `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="${Y(0) - y}" rx="${Math.min(6, w / 3)}" style="fill:${vCol(v, vm)};opacity:${v == null ? .25 : 1}"><title>${x.barKg || 0} kg · ${x.reps} rep · ${num(v)} m/s</title></rect>`;
+    const day = new Date(x.ts).toLocaleDateString("it-IT", { day: "numeric", month: "numeric" });
+    if (day !== prevDay) { if (cx - lastX > 34) { g += `<text x="${cx}" y="${H - B + 21}" text-anchor="middle">${day}</text>`; lastX = cx; } prevDay = day; }
   });
-  if (vminTarget) g += `<line x1="${L}" x2="${W - R}" y1="${Y(vminTarget)}" y2="${Y(vminTarget)}" class="mvt"/>`;
+  if (vm) g += `<line x1="${L}" x2="${W - R}" y1="${Y(vm)}" y2="${Y(vm)}" class="mvt"/>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg>`;
+}
+// Le velocità sono proporzionali alla tibia usata: quando l'atleta ha quella misurata con le pedane, le serie fatte
+// con un altro valore si riportano a questa, così lo storico resta confrontabile. Solo a schermo: i dati salvati non cambiano.
+function sameScale(ser, pr) {
+  if (pr.mis?.src !== "pedane" || !pr.tibiaCm) return [ser, 0];
+  let n = 0;
+  return [ser.map(s => {
+    const k = s.tibiaCm ? pr.tibiaCm / s.tibiaCm : 1; if (Math.abs(k - 1) < 0.004) return s;
+    n++; return scaleSerie(s, k);
+  }), n];
+}
+function scaleSerie(s, k) { // velocità e potenze × k
+  const v = (x, d) => x == null ? x : Math.round(x * k * d) / d;
+  return { ...s, meanVel: v(s.meanVel, 100), maxVmax: v(s.maxVmax, 100), meanPow: v(s.meanPow, 1), repVels: s.repVels?.map(x => v(x, 100)), repVmax: s.repVmax?.map(x => v(x, 100)), repPows: s.repPows?.map(x => v(x, 1)) };
 }
 function openAnalysis(g) {
   athOverlay.classList.add("hidden");
-  const cog = g.cognome || g.nickname || "";
-  const ser = loadSeries().filter(x => x.athleteId != null ? x.athleteId === g.id : x.athlete === cog)
-                          .sort((a, b) => new Date(a.ts) - new Date(b.ts));
-  const f = fotoUrl(g.foto);
-  document.getElementById("anaImg").src = f || ""; document.getElementById("anaImg").classList.toggle("hidden", !f);
+  const cog = g.cognome || g.nickname || "", pr = loadProfiles()[g.id] || {}, vm = pr.vminTarget ?? vminTarget;
+  const [ser, nScala] = sameScale(loadSeries().filter(x => ofAthlete(x, g)).sort((a, b) => new Date(a.ts) - new Date(b.ts)), pr);
+  avatar($("anaImg"), $("anaIni"), g);
   document.getElementById("anaName").textContent = `${cog} ${g.nome || ""}`.trim();
+  $("anaSub").textContent = nScala ? `Velocità riportate alla tibia delle pedane (${cm1(pr.tibiaCm)} cm)` : ser.length ? `Dal ${new Date(ser[0].ts).toLocaleDateString("it-IT", { day: "numeric", month: "long" })}` : "";
   const reps = ser.reduce((n, x) => n + x.reps, 0);
   const vels = ser.flatMap(x => x.repVels || []), pows = ser.flatMap(x => x.repPows || []);
   const mins = ser.flatMap(x => x.repMins || []), vmx = ser.flatMap(x => x.repVmax || []).filter(v => v != null);
   const mv = mean(vels, 2);
-  const kpi = [[String(ser.length), "serie"], [String(reps), "ripetizioni"], [fmt2(mv), "vel. media m/s", mv],
-               [mean(pows, 0) ?? "–", "potenza media W"], [mins.length ? Math.round(mean(mins, 0)) + "°" : "–", "angolo min medio"],
-               [vmx.length ? Math.max(...vmx).toFixed(2) : "–", "vel. max record m/s"]];
+  const kpi = [[String(ser.length), "serie"], [String(reps), "ripetizioni"], [num(mv), "velocità media m/s", mv],
+               [mean(pows, 0) ?? "–", "potenza media W"], [mins.length ? Math.round(mean(mins, 0)) + "°" : "–", "angolo minimo medio"],
+               [vmx.length ? num(Math.max(...vmx)) : "–", "velocità max m/s"]];
   document.getElementById("anaKpi").innerHTML = kpi.map(([v, l, c]) =>
-    `<div><b${c != null && vminTarget ? ` style="color:${c >= vminTarget ? "#1f9d4d" : "#e30613"}"` : ""}>${esc(String(v))}</b><span>${l}</span></div>`).join("");
+    `<div><b${c != null && vm ? ` style="color:${vCol(c, vm)}"` : ""}>${esc(String(v))}</b><span>${l}</span></div>`).join("");
   const fit = loadVelFit(ser);
   document.getElementById("anaRm").innerHTML = fit.ok
-    ? `<b>${Math.round(fit.rm)} kg</b><span>massimale stimato · R² ${fit.r2.toFixed(2)} · ${fit.pts.length} serie</span>`
-    : `<b>–</b><span>${fit.why ? "Dati non coerenti: " + fit.why : "Servono serie con almeno 3 carichi diversi"}</span>`;
-  document.getElementById("anaLv").innerHTML = fit.pts.length ? svgLoadVel(fit) : '<p class="empty">Nessuna serie con carico</p>';
-  document.getElementById("anaTrend").innerHTML = ser.length ? svgTrend(ser) : '<p class="empty">Nessuna serie</p>';
+    ? `<b>${Math.round(fit.rm)} kg</b><span>massimale stimato · R² ${num(fit.r2)} · ${fit.pts.length} serie</span>`
+    : `<span>${fit.why ? "Dati non coerenti: " + fit.why : "Il massimale stimato compare con almeno 3 carichi diversi"}</span>`;
+  document.getElementById("anaLv").innerHTML = fit.pts.length ? svgLoadVel(fit, vm) : '<p class="empty">Nessuna serie con carico</p>';
+  const ult = ser[ser.length - 1];
+  $("anaTr").innerHTML = ult?.meanVel != null ? `<b${vm ? ` style="color:${vCol(ult.meanVel, vm)}"` : ""}>${num(ult.meanVel)} m/s</b><span>ultima serie${vm ? ` · minima ${num(vm)}` : ""}</span>` : "";
+  document.getElementById("anaTrend").innerHTML = ser.length ? svgTrend(ser, vm) : '<p class="empty">Nessuna serie</p>';
   document.getElementById("anaList").innerHTML = ser.slice().reverse().map(x => {
     const d = new Date(x.ts);
-    return `<tr><td>${d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</td>
-      <td>${x.barKg || "–"}</td><td>${x.reps}</td><td class="${velCls(x)}">${fmt2(x.meanVel)}</td><td>${x.meanPow ?? "–"}</td></tr>`;
+    return `<tr><td>${d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</td>
+      <td>${x.barKg ? cm1(x.barKg) : "–"}</td><td>${x.reps}</td><td class="${velCls(x)}">${num(x.meanVel)}</td><td>${x.meanPow ?? "–"}</td></tr>`;
   }).join("") || '<tr><td colspan="5" class="empty">Nessuna serie</td></tr>';
-  anaEl.classList.remove("hidden");
+  anaEl.classList.remove("hidden"); anaEl.scrollTop = 0;
 }
 document.getElementById("athClose").addEventListener("click", () => athOverlay.classList.add("hidden"));
 document.getElementById("athReload").addEventListener("click", () => loadRoster(true));
-if (athlete) { const pr = loadProfile(); if (pr.tibiaCm) { tibiaCm = pr.tibiaCm; tibiaIn.value = tibiaCm; } if (pr.bodyKg != null) { bodyKg = pr.bodyKg; bodyIn.value = bodyKg; } }
-renderAthlete();
+renderAthlete(); // valori del profilo: applyProfile() in fondo, quando è tutto pronto
 renderTraining();
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -894,22 +1062,15 @@ function velCls(s) {
 function renderSeries() {
   const ul = document.getElementById("seriesList");
   // Solo le serie di oggi dell'atleta scelto (lo storico è in Analisi)
-  if (!athlete) { ul.innerHTML = "<li>Scegli l'atleta</li>"; return; }
-  const now = new Date();
-  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const mine = s => s.athleteId != null ? s.athleteId === athlete.id : s.athlete === athlete.cognome;
-  const list = loadSeries().filter(s => new Date(s.ts).getTime() >= startToday && mine(s)).reverse();
-  ul.innerHTML = list.length ? "" : "<li>Nessuna serie oggi</li>";
-  for (const s of list) {
-    const d = new Date(s.ts);
+  const list = athlete ? loadSeries().filter(s => isToday(s.ts) && ofAthlete(s, athlete)) : [];
+  ul.innerHTML = list.length ? "" : `<li class="none">${athlete ? "Nessuna serie oggi" : "Prima scegli l'atleta"}</li>`;
+  list.map((s, k) => [s, k + 1]).reverse().forEach(([s, n]) => {
     const li = document.createElement("li");
-    li.innerHTML = `<div class="hd">${esc(s.athlete || "—")} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}${syncBadge(s)}</div>
-      <div class="st"><div><b>${s.reps}</b><span>rep</span></div>
-        <div><b>${s.barKg ? s.barKg : "–"}</b><span>carico kg</span></div>
-        <div><b class="${velCls(s)}">${s.meanVel == null ? "–" : s.meanVel.toFixed(2)}</b><span>vel. media m/s</span></div></div>`;
+    li.innerHTML = `<span class="n">${n}</span><span class="w"><b>${s.reps} × ${s.barKg ? cm1(s.barKg) + " kg" : "corpo libero"}</b><small>${new Date(s.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}${s.rej ? " · rifiutata da MV" : ""}</small></span>
+      <span class="v ${velCls(s)}">${num(s.meanVel)}<em>m/s</em></span>${syncDot(s)}`;
     li.addEventListener("click", () => openSerie(s.cid));
     ul.appendChild(li);
-  }
+  });
   renderSendBtn();
 }
 // (primo disegno dell'elenco più sotto, dopo vminTarget: prima dava errore all'avvio)
@@ -923,11 +1084,9 @@ function newId() {
   const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
-function syncBadge(s) {
-  if (s.athleteId == null) return "";
-  if (s.sent) return ' <span class="sync ok" title="Salvata in MV">✓ MV</span>';
-  if (s.rej) return ` <span class="sync ko" title="${esc(s.rej)}">⚠ MV</span>`;
-  return ' <span class="sync wait" title="Da inviare a MV">da inviare</span>';
+function syncDot(s) { // pallino MV: pieno verde = inviata, vuoto = da inviare, rosso = rifiutata
+  const [c, t] = s.athleteId == null ? ["no", ""] : s.sent ? ["ok", "Inviata a MV"] : s.rej ? ["ko", s.rej] : ["", "Da inviare a MV"];
+  return `<i class="sync ${c}" title="${esc(t)}" aria-label="${esc(t)}"></i>`;
 }
 function toMv(s) {
   const n = v => (v == null || !isFinite(v) ? null : v);
@@ -941,7 +1100,7 @@ let syncing = false;
 // Invio a MV quando lo decide l'utente: tutte le serie da inviare, oppure una sola (cid)
 async function syncSeries(onlyCid) {
   const token = localStorage.getItem(TOKEN_KEY);
-  if (!token) { sendMsg("Accedi a MV dall'ingranaggio"); return; }
+  if (!token) { sendMsg("Prima accedi a MV", { btn: "Accedi", on: () => { openMosaic("scegli"); showLogin(); } }); return; }
   if (syncing) return;
   const all = loadSeries();
   const todo = all.filter(x => x.athleteId != null && !x.sent && (!onlyCid || x.cid === onlyCid)).slice(0, 200);
@@ -958,20 +1117,15 @@ async function syncSeries(onlyCid) {
     const cur = loadSeries(); // riletto: intanto può essere arrivata un'altra serie
     for (const x of cur) { if (ok.has(x.cid)) { x.sent = true; delete x.rej; } else if (rej.has(x.cid)) x.rej = rej.get(x.cid); }
     localStorage.setItem(STORE_KEY, JSON.stringify(cur));
-    sendMsg(`Inviate ${ok.size}` + (rej.size ? ` · ${rej.size} rifiutate` : ""));
+    sendMsg(`${ok.size} serie inviate a MV` + (rej.size ? ` · ${rej.size} rifiutate` : ""), { ko: rej.size > 0 });
     if (serCid) openSerie(serCid);
-  } catch { sendMsg("Senza rete: riprova"); } finally { syncing = false; renderSeries(); }
+  } catch { sendMsg("Senza rete: riprova"); } finally { syncing = false; renderSeries(); if (!modeScreen.classList.contains("hidden")) homeUi(); }
 }
-let sendMsgT = 0;
-function sendMsg(t) {
-  const el = document.getElementById("sendMsg"); el.textContent = t;
-  clearTimeout(sendMsgT); sendMsgT = setTimeout(() => { el.textContent = ""; }, 4000);
-}
+function sendMsg(t, o) { toast(t, o); }
 function renderSendBtn() {
   const sendBtn = document.getElementById("sendBtn");
   const n = loadSeries().filter(x => x.athleteId != null && !x.sent).length;
-  sendBtn.textContent = n ? `Invia a MV (${n})` : "Invia a MV";
-  sendBtn.classList.toggle("ready", n > 0);
+  sendBtn.querySelector(".bdg").textContent = n || "";
 }
 document.getElementById("sendBtn").addEventListener("click", () => syncSeries());
 
@@ -985,13 +1139,13 @@ function openSerie(cid) {
   serCid = cid;
   const d = new Date(s.ts), locked = !!s.sent;
   document.getElementById("serTitle").textContent = `${s.athlete || "—"} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`;
-  document.getElementById("serSub").textContent = `${s.reps} rep · ${s.barKg ? s.barKg + " kg" : "senza carico"} · vel. media ${s.meanVel == null ? "–" : s.meanVel.toFixed(2)} m/s`
+  document.getElementById("serSub").textContent = `${s.reps} rep · ${s.barKg ? cm1(s.barKg) + " kg" : "senza carico"} · ${num(s.meanVel)} m/s · tibia ${s.misura === "nessuna" ? "provvisoria " : ""}${cm1(s.tibiaCm)} cm`
     + (locked ? " · inviata a MV" : s.rej ? " · rifiutata da MV: " + s.rej : "");
-  const f = (v, k) => v == null ? "–" : v.toFixed(k);
+  const f = num;
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
     <td>${k + 1}</td><td>${f(m, 0)}°</td><td class="${velCls({ vmin: s.vmin, meanVel: s.repVels?.[k] })}">${f(s.repVels?.[k], 2)}</td>
     <td>${f(s.repVmax?.[k], 2)}</td><td>${s.repPows?.[k] ?? "–"}</td>
-    <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">✕</button>`}</td></tr>`).join("");
+    <td>${locked ? "" : `<button class="del" data-k="${k}" aria-label="Elimina ripetizione">Togli</button>`}</td></tr>`).join("");
   document.getElementById("serDel").classList.toggle("hidden", locked);
   document.getElementById("serSend").classList.toggle("hidden", locked || s.athleteId == null);
   document.getElementById("serLock").classList.toggle("hidden", !locked);
@@ -1067,17 +1221,20 @@ async function tibiaFromMv(id) {
   } catch { return; }
   const v = Number(map[id]);
   if (v >= 20 && v <= 70) {
-    setProf(id, { tibiaCm: v, tibiaPending: false });
-    if (athlete?.id === id) { tibiaCm = v; tibiaIn.value = v; localStorage.setItem(TIBIA_KEY, String(v)); }
+    const same = pr.tibiaCm != null && Math.abs(pr.tibiaCm - v) < (pr.mis?.src === "pedane" ? 1.5 : 0.06); // vicino a quella delle pedane: misurata su un altro iPad, non si rimisura
+    setProf(id, { tibiaCm: v, tibiaPending: false, ...(same ? {} : { mis: null }) });
+    if (athlete?.id === id) { tibiaCm = v; tibiaIn.value = v; localStorage.setItem(TIBIA_KEY, String(v)); renderAthlete(); if (!same && !testOn) misReset(); }
   } else if (pr.tibiaCm) tibiaToMv(id, pr.tibiaCm); // MV non ce l'ha: le mando quella dell'iPad
 }
 
 // ---------- Recupero ----------
 const recValEl = document.getElementById("recVal");
 const cdEl = document.getElementById("countdown");
-function setRec(v) {
+function setRec(v, save = true) {
   recSec = Math.max(REC_MIN, Math.min(REC_MAX, v));
-  recValEl.textContent = `${recSec}s`;
+  recValEl.textContent = mmss(recSec);
+  localStorage.setItem(REC_KEY, String(recSec));
+  if (save) saveProfile({ rec: recSec });
 }
 // ---------- Velocità minima (0 = spenta): colora verde/rosso le velocità, sotto la voce dice "Più veloce" ----------
 const VMIN_KEY = "sat_vmin";
@@ -1085,40 +1242,52 @@ const vminValEl = document.getElementById("vminVal");
 let vminTarget = Number(localStorage.getItem(VMIN_KEY)) || 0;
 function setVmin(v, save = true) {
   vminTarget = Math.round(Math.max(0, Math.min(2, v)) * 100) / 100;
-  vminValEl.textContent = vminTarget ? vminTarget.toFixed(2) : "off";
+  vminValEl.textContent = vminTarget ? num(vminTarget) : "off";
   localStorage.setItem(VMIN_KEY, String(vminTarget));
   if (save) saveProfile({ vminTarget });
 }
 document.getElementById("vminMinus").addEventListener("click", () => setVmin(vminTarget - 0.05));
 document.getElementById("vminPlus").addEventListener("click",  () => setVmin(vminTarget + 0.05));
 setVmin(vminTarget, false);
+setThreshold(Number(localStorage.getItem(THR_KEY)) || threshold, false);
+setRec(Number(localStorage.getItem(REC_KEY)) || recSec, false);
 renderSeries();
 
 document.getElementById("recMinus").addEventListener("click", () => setRec(recSec - REC_STEP));
 document.getElementById("recPlus").addEventListener("click",  () => setRec(recSec + REC_STEP));
 
+const RING = 119.4; // lunghezza dell'anello (raggio 19)
+function recUi(left, tot) { // anello + tempo, nel resoconto oppure in basso sulla camera
+  const open = !sumEl.classList.contains("hidden"), off = String(RING * (1 - left / tot)), col = left <= 10 ? "#ff4d57" : "";
+  for (const el of [cdEl, sumRec]) { el.querySelector(".p").style.strokeDashoffset = off; el.style.setProperty("--rc", col); }
+  $("cdTxt").textContent = $("sumRecTxt").textContent = mmss(left);
+  cdEl.classList.toggle("hidden", open); sumRec.classList.toggle("hidden", !open);
+}
 function startRecovery() {
   stopRecovery();
-  const end = performance.now() + recSec * 1000;
+  const tot = recSec, end = performance.now() + tot * 1000;
   const tick = () => {
     const left = Math.ceil((end - performance.now()) / 1000);
     if (left <= 0) {
       stopRecovery();
       beep(600, 0.3); beep(600, 0.3, 0.45); // fine recupero: doppio beep grave
+      if (sumEl.classList.contains("hidden")) { // "Via" verde per 4 secondi
+        cdEl.classList.add("end"); cdEl.querySelector("small").textContent = "Recupero finito"; $("cdTxt").textContent = "Via"; cdEl.classList.remove("hidden");
+        recEndT = setTimeout(stopRecovery, 4000);
+      }
       return;
     }
-    cdEl.textContent = String(left);
-    sumRec.textContent = sumEl.classList.contains("hidden") ? "" : `Recupero ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    cdEl.classList.toggle("hidden", !sumEl.classList.contains("hidden"));
+    recUi(left, tot);
   };
   tick();
   recTimer = setInterval(tick, 250);
 }
+let recEndT = 0;
 function stopRecovery() {
   if (recTimer) clearInterval(recTimer);
-  recTimer = null;
-  cdEl.classList.add("hidden");
-  document.getElementById("sumRec").textContent = "";
+  recTimer = null; clearTimeout(recEndT);
+  cdEl.classList.add("hidden"); cdEl.classList.remove("end"); cdEl.querySelector("small").textContent = "Recupero";
+  sumRec.classList.add("hidden");
 }
 // Allenamento rimasto aperto da un altro giorno: chiuso all'avvio (resta nello storico sat_trainings)
 if (training && new Date(training.start).toDateString() !== new Date().toDateString()) stopTraining(false);
@@ -1129,14 +1298,14 @@ const setupMsg = document.getElementById("setupMsg");
 let setupT0 = 0, setupData = [];
 function showSetup(r) {
   setupMsg.textContent = r ? r.txt + (r.ts ? ` · ${new Date(r.ts).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}` : "") : "";
-  setupMsg.className = "setup" + (r ? (r.ok ? " ok" : " ko") : "");
+  setupMsg.className = r ? (r.ok ? "ok" : "ko") : "";
 }
 try { showSetup(JSON.parse(localStorage.getItem(SETUP_KEY))); } catch {}
 document.getElementById("setupBtn").addEventListener("click", () => {
-  if (!overlay.classList.contains("hidden")) { showSetup({ ok: false, txt: "Prima avvia la camera" }); return; }
-  setupData = []; setupT0 = performance.now();
-  showSetup({ ok: true, txt: "Atleta in piedi, di lato, fermo per 2 secondi…" });
-  setupMsg.className = "setup";
+  setBox.classList.add("hidden");
+  if (!video.srcObject || !landmarker) { toast("La camera non è ancora pronta"); return; }
+  setupData = []; setupT0 = performance.now(); camView.setFull(true); // fotogramma intero durante il controllo
+  toast("Atleta in piedi, di lato, fermo per 2 secondi", { ms: 2200 });
 });
 function setupCollect(lm, s) {
   if (lm) {
@@ -1167,7 +1336,8 @@ function setupCollect(lm, s) {
   }
   r.ts = new Date().toISOString();
   localStorage.setItem(SETUP_KEY, JSON.stringify(r));
-  showSetup(r);
+  showSetup(r); camView.setFull(roiEditing);
+  toast(r.txt, { ko: !r.ok, ms: r.ok ? 3000 : 6000 });
 }
 
 // ---------- Area di analisi (ROI) ----------
@@ -1181,9 +1351,14 @@ const roiBtn = document.getElementById("roiBtn");
 const roiCanvas = document.createElement("canvas");
 const roiCtx = roiCanvas.getContext("2d");
 function roiSave() { localStorage.setItem(ROI_KEY, JSON.stringify(roi)); }
-function roiUi() { roiBtn.textContent = roi.on ? "On" : "Off"; roiBtn.classList.toggle("on", roi.on); }
+function roiUi() { swUi(roiBtn, roi.on); $("roiEdit").classList.toggle("hidden", !roi.on); }
 roiUi();
-roiBtn.addEventListener("click", () => { roi.on = !roi.on; roiSave(); roiUi(); segBuf = []; });
+// Il riquadro si sposta solo in modifica (fotogramma intero a vista, "Fatto" per chiudere): niente spostamenti per sbaglio
+let roiEditing = false;
+function setRoiEdit(on) { roiEditing = on && roi.on; $("roiBar").classList.toggle("hidden", !roiEditing); camView.setFull(roiEditing); if (roiEditing) { setBox.classList.add("hidden"); toastOff(); } }
+roiBtn.addEventListener("click", () => { roi.on = !roi.on; roiSave(); roiUi(); segBuf = []; setRoiEdit(roi.on); });
+$("roiEdit").addEventListener("click", () => setRoiEdit(true));
+$("roiDone").addEventListener("click", () => setRoiEdit(false));
 
 // Ritaglio del frame da passare a MediaPipe
 function roiInput() {
@@ -1197,29 +1372,26 @@ function roiInput() {
 function roiRemap(lm) {
   return lm.map(p => ({ ...p, x: roi.x + p.x * roi.w, y: roi.y + p.y * roi.h }));
 }
-// Oscura il fuori-area, bordo e maniglia di ridimensionamento (angolo in basso a destra)
+// Oscura il fuori-area; in modifica anche bordo e maniglia di ridimensionamento (angolo in basso a destra)
 function drawRoi() {
-  const W = canvas.width, H = canvas.height;
-  const x = roi.x * W, y = roi.y * H, w = roi.w * W, h = roi.h * H, u = H / 120;
-  ctx.save();
-  ctx.fillStyle = "rgba(60,60,60,0.65)";
-  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x, y, w, h); ctx.fill("evenodd");
-  ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 0.4 * u;
-  ctx.strokeRect(x, y, w, h);
-  ctx.fillStyle = "#fff";
-  ctx.beginPath(); ctx.moveTo(x + w, y + h); ctx.lineTo(x + w - 5 * u, y + h); ctx.lineTo(x + w, y + h - 5 * u); ctx.fill();
-  ctx.restore();
+  const g = camView.ctx, [x, y] = camView.pt(roi), [x1, y1] = camView.pt({ x: roi.x + roi.w, y: roi.y + roi.h }), w = x1 - x, h = y1 - y;
+  g.save();
+  g.fillStyle = "rgba(8,9,11,.6)";
+  g.beginPath(); g.rect(0, 0, camView.w, camView.h); g.rect(x, y, w, h); g.fill("evenodd");
+  if (roiEditing) {
+    g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, 10) : g.rect(x, y, w, h); g.stroke();
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(x1, y1, 16, 0, 2 * Math.PI); g.fill();
+  }
+  g.restore();
 }
-// Tocco sul canvas → coordinate normalizzate del frame (il canvas è in object-fit: contain)
+// Tocco sul canvas → coordinate normalizzate del frame
 function roiPoint(e) {
-  const r = canvas.getBoundingClientRect();
-  const k = Math.min(r.width / canvas.width, r.height / canvas.height);
-  const ox = (r.width - canvas.width * k) / 2, oy = (r.height - canvas.height * k) / 2;
-  return [(e.clientX - r.left - ox) / (canvas.width * k), (e.clientY - r.top - oy) / (canvas.height * k)];
+  const r = canvas.getBoundingClientRect(); // il canvas ha già misura e posizione dell'immagine
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
 }
 let roiDrag = null;
 canvas.addEventListener("pointerdown", e => {
-  if (!roi.on || !canvas.width) return;
+  if (!roiEditing || !canvas.width) return;
   const [px0, py0] = roiPoint(e);
   const nearCorner = Math.abs(px0 - (roi.x + roi.w)) < 0.06 && Math.abs(py0 - (roi.y + roi.h)) < 0.08;
   const inside = px0 >= roi.x && px0 <= roi.x + roi.w && py0 >= roi.y && py0 <= roi.y + roi.h;
@@ -1244,6 +1416,152 @@ const roiEnd = () => { if (roiDrag) { roiDrag = null; segBuf = []; roiSave(); } 
 canvas.addEventListener("pointerup", roiEnd);
 canvas.addEventListener("pointercancel", roiEnd);
 
+// ---------- Tibia e femore dalle pedane VALD (ForceDecks Lite) ----------
+// Le pedane hanno misure note: pedane.js le riconosce nell'immagine e ne ricava la posizione della camera, quindi i cm sul piano della gamba.
+// Parte da sola per chi non ha ancora la misura e si ferma quando l'ha presa. I campioni si raccolgono solo durante la serie (o la prova):
+// così la gamba è sicuramente quella dell'atleta scelto. Si usa il ginocchio piegato: in piedi i punti del modello sono ambigui.
+// Fuori dalle pedane non misura niente: resta la tibia salvata sull'atleta (a mano o da MV).
+const MIS_K = [75, 145], MIS_N = 45, MIS_MAX = 400, MIS_IQR = 0.06;  // angoli usati (°), frame necessari e tenuti, dispersione massima
+const MIS_TIB = [30, 52], MIS_RAP = [0.75, 1.3];                      // limiti di buon senso: tibia (cm), femore/tibia
+const MIS_EVERY = 350, MIS_AGREE = 4;                                 // ms tra due ricerche; accordo tra le soluzioni (px su 1280)
+const mis = { mod: null, load: null, wk: null, req: 0, busy: false,   // modulo e Worker
+  q: null, W: 0, H: 0, out: null, sol: [], chk: false, ko: 0, next: 0, foot: [0, 0], still: 0, at: [0, 0], // camera trovata e ricerca
+  id: null, on: false, manca: false, now: false, buf: [], res: null, show: 0, undo: null };                 // atleta in misura
+const misCv = document.createElement("canvas"), misCx = misCv.getContext("2d", { willReadFrequently: true });
+const misMano = () => ({ mis: { src: "mano", no: true } }); // valore scritto a mano: vince, le pedane non lo cambiano (si rimisura dalle Impostazioni)
+const misDa = pr => pr.mis?.src === "pedane" ? `Prese con le pedane, ${new Date(pr.mis.ts).toLocaleDateString("it-IT", { day: "numeric", month: "short" })}` : pr.tibiaCm ? "Scritte a mano" : "Si prendono da sole sulle pedane";
+
+function misReset(a = testOn ? testAthlete : athlete) { // atleta nuovo: campioni azzerati, le pedane già trovate si ricontrollano soltanto
+  const pr = a?.id != null ? loadProfiles()[a.id] || {} : {};
+  Object.assign(mis, { id: a?.id ?? null, on: a?.id != null && pr.mis?.src !== "pedane" && !pr.mis?.no, manca: a?.id != null && !pr.tibiaCm, now: false, buf: [], res: null, chk: !!mis.q, ko: 0, next: 0 });
+  misChip();
+}
+function misLoad() { // la prima volta che serve; se non parte, l'app funziona lo stesso senza misura automatica
+  const url = new URL(`./pedane.js?v=${BUILD}`, import.meta.url).href;
+  return import(url).then(m => {
+    mis.mod = m;
+    try {
+      mis.wk = new Worker(url, { type: "module" });
+      mis.wk.onmessage = e => misGot(e.data.id, e.data.r);
+      mis.wk.onerror = () => { mis.wk = null; mis.busy = false; }; // Worker non disponibile: stesso calcolo nella pagina
+    } catch { mis.wk = null; }
+  }).catch(e => { console.warn("Misura con le pedane non disponibile", e); });
+}
+// Chiamata a ogni fotogramma buono: lm = punti del modello, K = angolo del ginocchio
+function misFrame(lm, K) {
+  if (!mis.on || K == null) return;
+  const s = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), W = Math.round(video.videoWidth * s), H = Math.round(video.videoHeight * s);
+  if (W !== mis.W || H !== mis.H) Object.assign(mis, { W, H, q: null, out: null, sol: [], chk: false, ko: 0, next: 0, buf: [], res: null }); // iPad ruotato
+  const inProva = testOn && (tl?.state === "vai" || tl?.state === "cmj");
+  if (!mis.mod) mis.load ||= misLoad(); // intanto i campioni si raccolgono
+  else if (!mis.busy && !inProva && performance.now() > mis.next && (K >= MIS_K[1] || (!active && !testOn) || (testOn && !mis.q))) misSearch(lm);
+  if (K < MIS_K[0] || K > MIS_K[1]) return;
+  if (!(active || mis.now || inProva || (testOn && (testCfg.tipo === "CMJ" || Math.abs(K - testCfg.ang) <= 10)))) return;
+  mis.buf.push(lm); if (mis.buf.length > MIS_MAX) mis.buf.shift();
+  if (mis.buf.length % 15 === 0) misCalc();
+}
+function misSearch(lm) { // un fotogramma al Worker: "find" cerca le pedane, "check" controlla che l'iPad non si sia mosso
+  const now = performance.now(), hint = mis.mod.feet(lm, mis.W, mis.H); if (!hint) return; // atleta non di lato o piede coperto
+  const far = (a, b, k) => Math.hypot(a[0] - b[0], a[1] - b[1]) > k * Math.max(mis.W, mis.H);
+  if (far(hint.near, mis.foot, 0.02)) { mis.foot = hint.near; mis.still = now; return; } // sta camminando: si aspetta che si fermi
+  if (now - mis.still < 400) return;
+  if (far(hint.near, mis.at, 0.05)) { mis.at = hint.near; mis.ko = 0; }                  // fermo in un punto nuovo: ricerche ravvicinate
+  else if (mis.ko >= 10 && now < mis.next) return;
+  if (misCv.width !== mis.W || misCv.height !== mis.H) { misCv.width = mis.W; misCv.height = mis.H; }
+  misCx.drawImage(video, 0, 0, mis.W, mis.H);
+  const buf = misCx.getImageData(0, 0, mis.W, mis.H).data.buffer, kind = mis.q ? "check" : "find", id = ++mis.req, q = mis.q;
+  mis.busy = true; mis.kind = kind;
+  if (mis.wk) mis.wk.postMessage({ id, kind, buf, W: mis.W, H: mis.H, hint, q }, [buf]);
+  else setTimeout(() => misGot(id, mis.mod.run(kind, new Uint8ClampedArray(buf), mis.W, mis.H, hint, q)));
+}
+function misGot(id, r) {
+  if (id !== mis.req) return;
+  mis.busy = false; const now = performance.now(), { corners, NEAR, FAR } = mis.mod, C = q => corners(q, mis.W, mis.H);
+  mis.ko = r ? 0 : mis.ko + 1;
+  if (mis.kind === "check") {
+    mis.next = now + (r ? 5000 : MIS_EVERY);
+    if (r) { mis.q = r.q; mis.chk = false; }
+    else if (mis.ko >= 4) Object.assign(mis, { q: null, sol: [], chk: false, ko: 0, buf: [], res: null }); // iPad o pedane spostati: si ricomincia
+  } else {
+    mis.next = now + (mis.ko < 10 ? MIS_EVERY : mis.ko < 14 ? 8000 : 30000); // pedane non in vista: prova sempre più di rado
+    if (r) {
+      mis.sol.push(r.q); if (mis.sol.length > 7) mis.sol.shift();
+      const U = mis.sol.map(C), lim = MIS_AGREE * Math.max(mis.W, mis.H) / 1280, vicine = a => U.filter(b => Math.max(...a.map((v, i) => Math.abs(v - b[i]))) < lim).length;
+      const v = U.map(vicine), top = Math.max(...v);
+      if (top >= 3) { mis.q = mis.sol[v.lastIndexOf(top)]; mis.chk = false; mis.next = now + 5000; } // tre fotogrammi d'accordo: buona
+    }
+  }
+  mis.out = mis.q && !mis.chk ? [NEAR, FAR].map(R => corners(mis.q, mis.W, mis.H, R)) : null;
+  if (mis.q) misCalc();
+  misChip();
+}
+function misCalc() { // mediana su tutti i fotogrammi raccolti; se ballano o sono fuori dai limiti non vale
+  if (!mis.on || !mis.q || mis.chk) return;
+  const m = mis.buf.map(l => mis.mod.measure(mis.q, mis.W, mis.H, l)).filter(x => x.on); if (m.length < MIS_N) return;
+  const st = k => { const s = m.map(x => x[k]).sort((a, b) => a - b), at = p => s[Math.round(p * (s.length - 1))]; return [at(0.5), (at(0.75) - at(0.25)) / at(0.5)]; };
+  const [T, dT] = st("tib"), [F, dF] = st("fem"), r1 = v => Math.round(v * 10) / 10;
+  const ok = dT < MIS_IQR && dF < MIS_IQR && T > MIS_TIB[0] && T < MIS_TIB[1] && F / T > MIS_RAP[0] && F / T < MIS_RAP[1];
+  const prima = !!mis.res; mis.res = ok ? { T: r1(T), F: r1(F) } : null;
+  if (mis.res && (mis.now || (testOn && (tl?.state === "pos" || tl?.state === "esito")))) misApply(); // durante la serie e il salto si applica alla fine
+  else if (prima !== !!mis.res) misChip();
+}
+function misApply() {
+  const r = mis.res, id = mis.id; if (!r || !mis.on || id == null) return;
+  const pr = loadProfiles()[id] || {}, k = r.T / (pr.tibiaCm || 40);
+  mis.undo = { id, ts: Date.now(), k, prev: { tibiaCm: pr.tibiaCm ?? null, femoreCm: pr.femoreCm ?? null, vmax: pr.vmax ?? null } };
+  setProf(id, { tibiaCm: r.T, femoreCm: r.F, mis: { src: "pedane", ts: new Date().toISOString() }, tibiaPending: true,
+                vmax: pr.vmax == null ? null : Math.round(pr.vmax * k * 100) / 100 }); // anche il record passa alla scala nuova
+  Object.assign(mis, { on: false, now: false, manca: false, show: performance.now() });
+  misTibia(id); tibiaToMv(id, r.T);
+  toast(`Tibia ${cm1(r.T)} e femore ${cm1(r.F)} cm, presi con le pedane`, { btn: "Annulla", on: misUndo, ms: 8000 });
+  misChip(); setTimeout(misChip, 6100);
+}
+function misTibia(id) { // il valore nuovo arriva a pannello, preparazione del test e calcoli
+  const v = (loadProfiles()[id] || {}).tibiaCm;
+  if (athlete?.id === id) { tibiaCm = v || 40; tibiaIn.value = v || ""; if (v) localStorage.setItem(TIBIA_KEY, String(v)); renderAthlete(); }
+  tsRender(); misUi();
+}
+function misEndSerie() { // fine serie: se la misura è pronta, le velocità appena fatte passano alla tibia vera e poi si salva
+  misCalc(); if (!mis.res || !mis.on) return;
+  const k = mis.res.T / tibiaCm, f = (v, d) => v == null ? v : Math.round(v * k * d) / d;
+  repVels = repVels.map(v => f(v, 100)); repVmax = repVmax.map(v => f(v, 100)); repPows = repPows.map(v => f(v, 1));
+  misApply();
+}
+function misUndo() { // Annulla: torna tutto com'era, anche le serie salvate nel frattempo con quella misura
+  const u = mis.undo; if (!u) return; mis.undo = null;
+  setProf(u.id, { ...u.prev, ...misMano(), tibiaPending: !!u.prev.tibiaCm });
+  const all = loadSeries(), old = u.prev.tibiaCm || 40;
+  all.forEach((s, i) => { if (s.athleteId === u.id && !s.sent && s.misura === "pedane" && Date.parse(s.ts) >= u.ts) all[i] = { ...scaleSerie(s, 1 / u.k), tibiaCm: old, misura: "mano" }; });
+  saveAll(all); if (u.prev.tibiaCm) tibiaToMv(u.id, u.prev.tibiaCm);
+  hideSummary(); misTibia(u.id); renderSeries(); misReset(); mis.show = 0;
+}
+function misChip() { // etichetta in alto sulla camera
+  const el = $(testOn ? "tlPed" : "pedChip"), fresca = mis.show && performance.now() - mis.show < 6000;
+  const [c, t] = mis.id == null ? ["", ""] : mis.res && (mis.on || fresca) ? ["ok", `Tibia ${cm1(mis.res.T)} · femore ${cm1(mis.res.F)}`]
+    : mis.on && mis.out ? ["ok", mis.now || (testOn && testCfg.tipo === "CMJ") ? "Pedane viste, piega le ginocchia" : "Pedane viste"] : mis.manca ? ["wait", "Manca la tibia"] : ["", ""];
+  el.className = "chip " + (t ? c : "hidden"); el.textContent = t;
+}
+function misDraw(v) { // contorno delle pedane: azzurro mentre misura, verde per un attimo quando ha finito
+  if (!mis.out) return;
+  const t = performance.now() - mis.show; if (!mis.on && (!mis.show || t > 2500)) return;
+  const g = v.ctx, s = v.cam.width / mis.W; g.save(); g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = mis.on ? C_SHANK : C_OK; g.globalAlpha = mis.on ? 0.85 : Math.min(1, (2500 - t) / 500);
+  for (const c of mis.out) { if (!c) continue; g.beginPath(); for (let i = 0; i < 8; i += 2) { const p = v.px(c[i] * s, c[i + 1] * s); i ? g.lineTo(...p) : g.moveTo(...p); } g.closePath(); g.stroke(); }
+  g.restore();
+}
+// Riga nelle Impostazioni: da dove vengono le misure dell'atleta + Misura / Rimisura
+function misUi() {
+  const pr = loadProfile();
+  $("misTxt").textContent = athlete ? misDa(pr) : "Prima scegli l'atleta";
+  $("misBtn").textContent = pr.mis?.src === "pedane" ? "Rimisura" : "Misura"; $("misBtn").disabled = !athlete;
+}
+$("misBtn").addEventListener("click", () => {
+  setBox.classList.add("hidden"); if (!athlete) return;
+  if (!camLive() || !landmarker) { toast("La camera non è ancora pronta"); return; }
+  setProf(athlete.id, { mis: null }); renderAthlete(); misReset(); mis.now = true; misChip();
+  toast("Atleta di lato sulle pedane: piega le ginocchia e resta giù un attimo", { ms: 6000 });
+  const id = athlete.id; setTimeout(() => { if (mis.now && mis.id === id) toast(mis.out ? "Non riesco a misurare: ginocchia piegate, piedi sulle pedane" : "Pedane non riconosciute: devono vedersi intere", { ko: true, ms: 6000 }); }, 20000);
+});
+
 // ---------- Loop ----------
 // Frame anomalo: femore o tibia (px) fuori ±15% dalla mediana recente.
 // Dopo 10 scarti di fila la mediana si azzera (l'atleta si è spostato davvero).
@@ -1264,6 +1582,8 @@ function segOutlier(lm, [h, k, a]) {
   return false;
 }
 
+let paused = false; // camera coperta (inizio, preparazione del test, Analisi, Prove): il modello non lavora
+const covered = () => [modeScreen, testScreen, anaEl].some(el => !el.classList.contains("hidden"));
 function processFrame(now, meta) {
   // Con requestVideoFrameCallback ogni chiamata è già un frame nuovo; senza, si confronta currentTime.
   // Su Safari mediaTime della camera può restare fermo: si usa solo se avanza, sennò currentTime o l'orologio.
@@ -1274,16 +1594,21 @@ function processFrame(now, meta) {
     const dMt = Number.isFinite(mt) && Number.isFinite(lastMT) ? mt - lastMT : NaN;
     frameT += dMt > 0 && dMt < 0.5 ? dMt : (lastClk ? Math.max(clk - lastClk, 1e-3) : 0);
     lastMT = mt; lastClk = clk;
-    if (testOn && taOpen) { schedule(); return; } // Prove aperte: la camera in diretta si ferma PRIMA del modello (il modello segue un video alla volta)
+    // Prove aperte o camera coperta: la camera in diretta si ferma PRIMA del modello (il modello segue un video alla volta)
+    if (taOpen || (!testOn && covered())) { paused = true; schedule(); return; }
+    if (paused) { paused = false; angleFilter.reset(); hipFilter.reset(); filterSide = null; segBuf = []; fpsCount = 0; fpsT0 = performance.now(); }
+    if (!landmarker) { ctx.drawImage(video, 0, 0, canvas.width, canvas.height); schedule(); return; } // il modello sta ancora caricando: intanto si vede la camera
     const useRoi = roi.on && !testOn; // nel TEST niente area di analisi: frame intero
     taTs = Math.max(taTs + 1, performance.now()); // tempi sempre crescenti anche dopo l'analisi delle prove
     const res = landmarker.detectForVideo(useRoi ? roiInput() : video, taTs);
     if (testOn) { testFrame(res.landmarks?.[0] || null, frameT); schedule(); return; } // TEST: logica separata, l'allenamento non gira
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    camView.clear();
     if (useRoi) drawRoi();
 
     const lm = res.landmarks?.[0] && (useRoi ? roiRemap(res.landmarks[0]) : res.landmarks[0]);
+    let shown = null; // angolo mostrato
     if (lm) {
       const s = pickSide(lm);
       const idx = s === "SX" ? LEFT : RIGHT;
@@ -1294,21 +1619,27 @@ function processFrame(now, meta) {
       const bad = raw != null && s === filterSide && segOutlier(lm, idx);
       if (raw != null && s !== filterSide) segOutlier(lm, idx);
       if (s !== filterSide || raw == null) { angleFilter.reset(); hipFilter.reset(); filterSide = s; }
+      if (raw != null) camView.follow(lm[idx[2]].x); // la vista segue la caviglia: nello squat resta ferma
+      misDraw(camView);
       if (bad) { // frame scartato: resta l'ultimo valore buono
-        if (lastLeg) drawLeg(...lastLeg);
+        if (lastLeg) { drawLeg(...lastLeg); shown = lastLeg[3]; }
       } else {
         const t = frameT;
         const angle = raw == null ? null : angleFilter.filter(raw, t);
         const hipYn = raw == null ? null : hipFilter.filter(lm[idx[0]].y, t);
         if (angle != null) { drawLeg(lm, idx, s, angle); lastLeg = [lm, idx, s, angle]; } else lastLeg = null; // non disegna se l'arto è poco visibile
-        angEl.textContent = fmt(angle);
+        angEl.textContent = fmt(angle); shown = angle;
         checkThreshold(angle, lm, idx, hipYn);
+        misFrame(lm, angle);
       }
     } else {
       if (setupT0) setupCollect(null);
       angleFilter.reset(); hipFilter.reset();
-      angEl.textContent = "--";
+      angEl.textContent = "--"; misDraw(camView);
+      if (useRoi) camView.follow(roi.x + roi.w / 2);
     }
+    angEl.classList.toggle("hit", shown != null && shown <= threshold);
+    if (!roiEditing) drawGauge(shown);
 
     fpsCount++;
     const now = performance.now();
@@ -1344,31 +1675,35 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- TEST · preparazione ----------
 // Atleta del TEST separato da quello dell'allenamento (sceglierlo qui non chiude l'allenamento aperto).
-// Tibia condivisa col profilo (e con MV come in allenamento); arto trocantere-malleolo solo sull'iPad per ora.
+// Tibia condivisa col profilo (e con MV come in allenamento); femore e arto trocantere-malleolo solo sull'iPad.
 const TEST_ATH_KEY = "sat_test_athlete", TEST_CFG_KEY = "sat_test_cfg";
 const TS_TIPI = { SJ120: 120, SJ90: 90, CMJ: null }; // angolo di partenza predefinito (CMJ: nessun controllo)
 let testAthlete = null;
 try { testAthlete = JSON.parse(localStorage.getItem(TEST_ATH_KEY)); } catch {}
 let testCfg = { tipo: "SJ120", ang: 120, lato: null };
 try { Object.assign(testCfg, JSON.parse(localStorage.getItem(TEST_CFG_KEY)) || {}); } catch {}
-const tsTibia = document.getElementById("tsTibia"), tsArto = document.getElementById("tsArto");
+const tsTibia = $("tsTibia"), tsFem = $("tsFem"), tsArto = $("tsArto");
+const artoDi = pr => pr.artoCm || (pr.tibiaCm && pr.femoreCm ? Math.round((pr.tibiaCm + pr.femoreCm) * 10) / 10 : null); // a mano, oppure tibia + femore
+const tipoTxt = (tipo, ang) => tipo === "CMJ" ? "CMJ" : `SJ ${ang}°`;
 function tsSaveCfg() { localStorage.setItem(TEST_CFG_KEY, JSON.stringify(testCfg)); }
 function tsRender() {
-  const pr = testAthlete ? (loadProfiles()[testAthlete.id] || {}) : {};
-  document.getElementById("tsAthName").textContent = testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "Scegli";
-  const img = document.getElementById("tsAthImg"), f = testAthlete ? fotoUrl(testAthlete.foto) : "";
-  img.classList.toggle("hidden", !f); if (f) img.src = f;
-  if (document.activeElement !== tsTibia) tsTibia.value = pr.tibiaCm || "";
-  if (document.activeElement !== tsArto) tsArto.value = pr.artoCm || "";
-  tsTibia.disabled = tsArto.disabled = !testAthlete;
+  const pr = testAthlete ? (loadProfiles()[testAthlete.id] || {}) : {}, auto = pr.mis?.src === "pedane";
+  $("tsAthName").textContent = testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "Scegli l'atleta";
+  avatar($("tsAthImg"), $("tsAthIni"), testAthlete);
+  $("tsMis").textContent = testAthlete ? `Misure ${misDa(pr)[0].toLowerCase()}${misDa(pr).slice(1)}`.replace("Misure si prendono", "Le misure si prendono") : "";
+  for (const [el, v, a] of [[tsTibia, pr.tibiaCm, auto], [tsFem, pr.femoreCm, auto], [tsArto, pr.artoCm, false]]) {
+    if (document.activeElement !== el) el.value = v || "";
+    el.disabled = !testAthlete; el.closest("label").classList.toggle("auto", a && !!v);
+  }
+  tsArto.placeholder = artoDi(pr) ? cm1(artoDi(pr)) : "–"; fitIns();
   document.querySelectorAll("#tsTipo button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.tipo));
   document.querySelectorAll("#tsLato button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.lato));
-  document.getElementById("tsAngBox").classList.toggle("hidden", testCfg.tipo === "CMJ");
-  document.getElementById("tsAng").textContent = testCfg.ang + "°";
-  const ok = testAthlete && pr.tibiaCm >= 20 && pr.artoCm >= 50 && testCfg.lato;
-  document.getElementById("tsGo").disabled = !ok;
-  document.getElementById("tsMsg").textContent = !testAthlete ? "Scegli l'atleta" : !(pr.tibiaCm >= 20) ? "Manca la tibia"
-    : !(pr.artoCm >= 50) ? "Manca l'arto trocantere–malleolo" : !testCfg.lato ? "Scegli il lato ripreso" : "";
+  const cmj = testCfg.tipo === "CMJ";
+  $("tsAngBox").classList.toggle("hidden", cmj);
+  $("tsAng").textContent = testCfg.ang + "°";
+  $("tsFigBox").innerHTML = figTest(cmj ? null : testCfg.ang, testCfg.lato);
+  $("tsGo").disabled = !(testAthlete && testCfg.lato); // la tibia non blocca più: si prende sulle pedane (o si scrive a mano)
+  $("tsMsg").textContent = !testAthlete ? "Scegli l'atleta" : !testCfg.lato ? "Scegli il lato verso l'iPad" : !pr.tibiaCm ? "La tibia si misura da sola sulle pedane" : "";
 }
 function selectTestAthlete(g) {
   testAthlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
@@ -1377,31 +1712,76 @@ function selectTestAthlete(g) {
   tsRender();
   tibiaFromMv(g.id).finally(tsRender);
 }
-document.getElementById("tsAth").addEventListener("click", () => openMosaic("test"));
+$("tsAth").addEventListener("click", () => openMosaic("test"));
 tsTibia.addEventListener("change", () => {
   const v = Number(tsTibia.value); if (!testAthlete) return;
-  if (v >= 20 && v <= 70) {
-    setProf(testAthlete.id, { tibiaCm: v, tibiaPending: true }); tibiaToMv(testAthlete.id, v);
-    if (athlete?.id === testAthlete.id) { tibiaCm = v; tibiaIn.value = v; localStorage.setItem(TIBIA_KEY, String(v)); }
-  }
-  tsRender();
+  if (v >= 20 && v <= 70) { setProf(testAthlete.id, { tibiaCm: v, tibiaPending: true, ...misMano() }); tibiaToMv(testAthlete.id, v); misTibia(testAthlete.id); }
+  else tsRender();
+});
+tsFem.addEventListener("change", () => {
+  const v = Number(tsFem.value); if (!testAthlete) return;
+  if (v >= 20 && v <= 70) setProf(testAthlete.id, { femoreCm: v, ...misMano() });
+  tsRender(); renderAthlete();
 });
 tsArto.addEventListener("change", () => {
   const v = Number(tsArto.value); if (!testAthlete) return;
-  if (v >= 50 && v <= 120) setProf(testAthlete.id, { artoCm: v });
+  if (!tsArto.value) setProf(testAthlete.id, { artoCm: null }); // vuoto = tibia + femore
+  else if (v >= 50 && v <= 120) setProf(testAthlete.id, { artoCm: v });
   tsRender();
 });
-document.getElementById("tsTipo").addEventListener("click", e => {
+$("tsTipo").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   testCfg.tipo = b.dataset.v; if (TS_TIPI[testCfg.tipo] != null) testCfg.ang = TS_TIPI[testCfg.tipo];
   tsSaveCfg(); tsRender();
 });
-document.getElementById("tsLato").addEventListener("click", e => {
+$("tsLato").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   testCfg.lato = b.dataset.v; tsSaveCfg(); tsRender();
 });
 for (const [id, d] of [["tsAngM", -5], ["tsAngP", 5]])
-  document.getElementById(id).addEventListener("click", () => { testCfg.ang = Math.max(60, Math.min(170, testCfg.ang + d)); tsSaveCfg(); tsRender(); });
+  $(id).addEventListener("click", () => { testCfg.ang = Math.max(60, Math.min(170, testCfg.ang + d)); tsSaveCfg(); tsRender(); });
+
+// ---------- Figure al tratto (inizio e preparazione del test) ----------
+// Atleta di profilo costruito dall'angolo del ginocchio: caviglia, ginocchio, anca, spalla in cm (rivolto a destra, y in basso, 0 = suolo)
+function posa(K, { su = 0, punta = 0, braccia = "fianchi" } = {}) {
+  const R = Math.PI / 180, f = 180 - K, a = f * 0.36 * R, b = f * 0.4 * R, S = 41, F = 41, T = 47;
+  const an = [0, -8 - su], kn = [an[0] + S * Math.sin(a), an[1] - S * Math.cos(a)];
+  const d = Math.atan2(an[1] - kn[1], an[0] - kn[0]) + K * R, hip = [kn[0] + F * Math.cos(d), kn[1] + F * Math.sin(d)];
+  const sh = [hip[0] + T * Math.sin(b), hip[1] - T * Math.cos(b)], hd = [sh[0] + 17 * Math.sin(b + 0.12), sh[1] - 17 * Math.cos(b + 0.12)];
+  const p = punta * R, toe = [an[0] + 17 * Math.cos(p) - 5 * Math.sin(p), an[1] + 6 * Math.cos(p) + 17 * Math.sin(p)], he = [an[0] - 6 * Math.cos(p) - 5 * Math.sin(p), an[1] + 6 * Math.cos(p) - 6 * Math.sin(p)];
+  const arm = braccia === "fianchi" ? [sh, [sh[0] - 19, sh[1] + 22], [hip[0] + 5, hip[1] - 7]] : [sh, [sh[0] - 7, sh[1] + 23], [sh[0] + 9, sh[1] + 4]]; // mani sui fianchi o sul bilanciere
+  return { an, kn, hip, sh, hd, toe, he, arm };
+}
+const pt2 = a => a.map(v => v.toFixed(1)).join(" "), linea = (P, c, w) => `<path d="M${P.map(pt2).join("L")}" stroke="${c}" stroke-width="${w}"/>`;
+function arcoGin(p, K, r, c, w) { // arco dell'angolo, sul lato interno del ginocchio
+  const a1 = Math.atan2(p.an[1] - p.kn[1], p.an[0] - p.kn[0]), a2 = a1 + K * Math.PI / 180, at = a => [p.kn[0] + r * Math.cos(a), p.kn[1] + r * Math.sin(a)];
+  return `<path d="M${pt2(p.kn)}L${pt2(at(a1))}A${r} ${r} 0 0 1 ${pt2(at(a2))}Z" fill="${c}" fill-opacity=".25" stroke="none"/><path d="M${pt2(at(a1))}A${r} ${r} 0 0 1 ${pt2(at(a2))}" stroke="${c}" stroke-width="${w}"/>`;
+}
+function atletaSvg(p, { corpo = "#fff", coscia = C_THIGH, tibia = C_SHANK, K = null, arco = C_KNEE, w = 7 } = {}) {
+  const j = (q, c) => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${w * 0.62}" fill="#fff" stroke="${c}" stroke-width="${w * 0.36}"/>`;
+  return `<g opacity=".5">${linea(p.arm, corpo, w * 0.6)}</g>` + linea([p.hip, p.sh], corpo, w) + `<circle cx="${p.hd[0].toFixed(1)}" cy="${p.hd[1].toFixed(1)}" r="8.6" fill="${corpo}" stroke="none"/>`
+    + (K ? arcoGin(p, K, 19, arco, 3) : "") + linea([p.an, p.he, p.toe, p.an], corpo, w * 0.6) + linea([p.kn, p.an], tibia, w) + linea([p.hip, p.kn], coscia, w) + j(p.hip, coscia) + j(p.an, tibia) + j(p.kn, arco);
+}
+const svgBox = (x, y, w, h, s, al = "xMidYMid") => `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="${al} meet" fill="none" stroke-linecap="round" stroke-linejoin="round">${s}</svg>`;
+const suolo = (x0, x1, c = "rgba(255,255,255,.22)") => `<path d="M${x0} 0H${x1}" stroke="${c}" stroke-width="2.5"/>`;
+const pedane = (x, y = 0) => `<rect x="${x}" y="${y}" width="46" height="5.5" rx="2" fill="#2f323a" stroke="none"/><rect x="${x + 4}" y="${y}" width="38" height="2.4" rx="1.2" fill="#8a8e99" stroke="none"/>`;
+function figTest(K, lato) { // preparazione: l'atleta sulle pedane all'angolo scelto (CMJ: in piedi, freccia giù e su)
+  const p = posa(K ?? 172), fr = (x, y0, y1) => `<path d="M${x} ${y0}V${y1}M${x - 5} ${y1 + (y1 > y0 ? -6 : 6)}L${x} ${y1}L${x + 5} ${y1 + (y1 > y0 ? -6 : 6)}" stroke="${C_SHANK}" stroke-width="3.4"/>`;
+  const s = suolo(-78, 92) + pedane(-18, -5.5) + `<g transform="translate(0 -5.5)">${atletaSvg(p, { K, w: 6 })}</g>` + (K ? "" : fr(52, -96, -62) + fr(66, -62, -96));
+  return svgBox(-82, -175, 178, 187, lato === "SX" ? `<g transform="translate(14 0) scale(-1 1)">${s}</g>` : s);
+}
+function figHome() {
+  const W = "#fff", F = "rgba(255,255,255,.28)", q = posa(88, { braccia: "bilanciere" }), [kx, ky] = q.kn, R = 34;
+  let tac = ""; for (let a = 0; a < 360; a += 10) { const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180), r = a % 30 ? 2.2 : 4.4; tac += `M${pt2([kx + (R + 5) * c, ky + (R + 5) * s])}L${pt2([kx + (R + 5 + r) * c, ky + (R + 5 + r) * s])}`; } // goniometro sul ginocchio
+  const disco = r => `<circle cx="${q.sh[0].toFixed(1)}" cy="${(q.sh[1] + 1).toFixed(1)}" r="${r}"/>`;
+  $("figSquat").innerHTML = svgBox(-50, -146, 124, 152, `<path d="M-40 0H66" stroke="${F}" stroke-width="1.6"/><path d="${tac}" stroke="${F}" stroke-width="1.1"/><circle cx="${kx}" cy="${ky}" r="${R}" stroke="${F}" stroke-width="1.1"/>`
+    + `<g stroke="${F}" stroke-width="2.2">${disco(24)}${disco(17)}</g>` + arcoGin(q, 88, R, W, 2.6) + atletaSvg(q, { coscia: W, tibia: W, arco: W, w: 5.4 }) + `<g fill="${W}" stroke="none">${disco(3.4)}</g>`, "xMaxYMax");
+  const v = posa(172, { su: 30, punta: 48 });
+  $("figJump").innerHTML = svgBox(-46, -197, 100, 201, suolo(-40, 50, F) + pedane(-23, -5.5) + `<path d="M-32 -14V-52M-37.5 -46L-32 -52L-26.5 -46" stroke="${C_SHANK}" stroke-width="3"/>` + atletaSvg(v, { w: 6 }), "xMaxYMax");
+  const P = [[10, 22], [32, 36], [54, 47], [76, 64], [98, 76]];
+  $("figAna").innerHTML = svgBox(0, 0, 112, 96, `<path d="M4 4V90H110" stroke="${F}" stroke-width="1.4"/><path d="M4 62H110" stroke="${F}" stroke-width="1" stroke-dasharray="1 4"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-opacity=".25" stroke-width="7"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-width="2.6"/>`
+    + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3.7" fill="${i > 2 ? "#ff4d57" : C_OK}" stroke="#191a1f" stroke-width="1.6"/>`).join(""), "xMaxYMid");
+}
 // ---------- TEST · angoli in diretta e controllo della partenza (SJ) ----------
 // Lato fisso scelto nella preparazione. Angoli 2D in pixel, filtrati (One Euro) solo per la vista e il controllo.
 // Ginocchio = anca-ginocchio-caviglia, Anca = spalla-anca-ginocchio (180 = estese),
@@ -1411,13 +1791,14 @@ const TL_IDX = { SX: { sh: 11, hip: 23, kn: 25, an: 27, he: 29, toe: 31 }, DX: {
 const TL_NOMI = { sh: "spalla", hip: "anca", kn: "ginocchio", an: "caviglia", toe: "piede" };
 const TL_TOL = 5, TL_STILL = 2, TL_HOLD = 2, TL_CM = 3, TL_PUSH = 10, TL_WAIT = 5; // °, °, s, °, °, s
 const tlCanvas = document.getElementById("tlCanvas"), tlCtx = tlCanvas.getContext("2d");
+const tlView = new View($("testLive"), tlCanvas, $("tlOvl"));
 const tlBox = document.getElementById("tlBox"), tlTxt = document.getElementById("tlTxt"), tlBig = document.getElementById("tlBig"), tlNew = document.getElementById("tlNew");
 const tlF = { k: new OneEuro(1.0, 0.02), h: new OneEuro(1.0, 0.02), a: new OneEuro(1.0, 0.02), t: new OneEuro(1.0, 0.02) };
 let tl = null; // stato della prova in corso
 let tlFpsN = 0, tlFpsT0 = 0;
 
 function tlReset() {
-  tl = { state: "pos", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0, cm: 0, fr: [], rec: null, id: null };
+  tl = { state: "pos", salva: "", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0, cm: 0, fr: [], rec: null, id: null };
   Object.values(tlF).forEach(f => f.reset());
   tlBig.classList.add("hidden"); tlNew.classList.add("hidden"); tlDel.classList.add("hidden");
   tlRec.classList.toggle("hidden", testCfg.tipo !== "CMJ"); tlRec.disabled = false;
@@ -1445,7 +1826,7 @@ async function tlSavedUi() {
   if (!testAthlete) return;
   const all = await tdbTx("readonly", st => st.index("atleta").getAll(testAthlete.id)).catch(() => []);
   const oggi = (all || []).filter(p => new Date(p.ts).toDateString() === new Date().toDateString() && !p.scartata);
-  document.getElementById("tlSaved").textContent = oggi.length ? `Prove salvate oggi: ${oggi.length}` : "";
+  $("tlSaved").textContent = oggi.length ? String(oggi.length) : "";
 }
 function tlMime() {
   for (const m of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"]) if (window.MediaRecorder?.isTypeSupported?.(m)) return m;
@@ -1466,13 +1847,14 @@ function tlRecStop() { // risolve col Blob del video (o null)
   return new Promise(ok => { rec.r.onstop = () => ok(new Blob(rec.chunks, { type: rec.mime || "video/mp4" })); try { rec.r.stop(); } catch { ok(null); } });
 }
 async function tlSave(valida, motivo) {
+  misCalc(); if (mis.id === testAthlete?.id) misApply(); // misura con le pedane arrivata durante la prova
   const cur = tl, frames = cur.fr.slice(), pr = loadProfiles()[testAthlete?.id] || {};
   const blob = await tlRecStop();
   const prova = {
     client_id: newId(), ts: new Date().toISOString(), app_versione: BUILD,
     atleta_id: testAthlete?.id ?? null, atleta: testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "",
     tipo: testCfg.tipo, ang_obiettivo: testCfg.tipo === "CMJ" ? null : testCfg.ang, lato: testCfg.lato,
-    tibia_cm: pr.tibiaCm ?? null, arto_cm: pr.artoCm ?? null,
+    tibia_cm: pr.tibiaCm ?? null, femore_cm: pr.femoreCm ?? null, arto_cm: artoDi(pr), misura: pr.tibiaCm ? pr.mis?.src || "mano" : "nessuna",
     valida, motivo, ang_partenza: cur.angVai ? Math.round(cur.angVai * 10) / 10 : null,
     contromovimento_deg: cur.cm ? Math.round(cur.cm * 10) / 10 : 0, scartata: false,
     video_w: video.videoWidth, video_h: video.videoHeight, video_fps: video.srcObject?.getVideoTracks?.()[0]?.getSettings?.().frameRate || null,
@@ -1483,15 +1865,15 @@ async function tlSave(valida, motivo) {
   try {
     await tdbTx("readwrite", st => st.put(prova));
     if (tl === cur) { cur.id = prova.client_id; tlDel.classList.remove("hidden"); }
-    tlTxt.textContent += blob ? "  ·  salvata" : "  ·  salvata (senza video)";
-  } catch (e) { console.error(e); tlTxt.textContent += "  ·  ERRORE salvataggio"; }
+    if (!blob) toast("Prova salvata senza video", { ko: true, ms: 5000 });
+  } catch (e) { console.error(e); toast("Prova non salvata: memoria dell'iPad piena?", { ko: true, ms: 8000 }); }
   tlSavedUi();
 }
 tlDel.addEventListener("click", async () => {
   if (!tl?.id) return;
   const id = tl.id;
   await tdbTx("readwrite", st => { const g = st.get(id); g.onsuccess = () => { if (g.result) { g.result.scartata = true; st.put(g.result); } }; });
-  tlDel.classList.add("hidden"); tlTxt.textContent += "  ·  scartata"; tlSavedUi();
+  tlDel.classList.add("hidden"); toast("Prova scartata"); tlSavedUi();
 });
 tlRec.addEventListener("click", () => { // CMJ: registra TL_CMJ_REC secondi
   if (tl.state !== "pos") return;
@@ -1512,17 +1894,30 @@ function tlBeep() { // suona sempre (anche con i beep dell'allenamento spenti)
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
   osc.connect(g).connect(audioCtx.destination); osc.start(t); osc.stop(t + 0.4);
 }
-function tlSet(cls, txt) { tlBox.className = "tlBox " + cls; tlTxt.textContent = txt; }
+function tlSet(cls, txt, K = null) { // messaggio in basso; K = angolo di adesso sulla barra dell'obiettivo (solo posizionamento SJ)
+  const c = "tlBox " + cls; if (tlBox.className !== c) tlBox.className = c;
+  if (tlTxt.textContent !== txt) tlTxt.textContent = txt;
+  const sc = $("tlScale"); sc.classList.toggle("off", K == null); if (K == null) return;
+  const at = v => clamp((v - testCfg.ang + 40) / 80, 0, 1) * 100; // ±40° attorno all'obiettivo: a sinistra più piegato, a destra più esteso
+  $("tlMark").style.left = at(K) + "%"; $("tlZone").style.left = at(testCfg.ang - TL_TOL) + "%"; $("tlZone").style.width = at(testCfg.ang + TL_TOL) - at(testCfg.ang - TL_TOL) + "%";
+}
 function tlFmt(v) { return v == null ? "--" : `${Math.round(v)}°`; }
 function tlEsito(ok, txt) {
   tl.state = "esito"; tlSave(ok, ok ? null : txt);
-  tlBig.textContent = "SALVATA"; tlBig.className = "ok sv"; // 53.4: niente più VALIDA / NON VALIDA (Marco), l'esito resta solo nei dati
-  tlSet("green", txt);
+  tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; // 53.4: niente più VALIDA / NON VALIDA (Marco), l'esito resta solo nei dati
+  tlSet("green", `Salvata  ·  ${txt[0].toLowerCase()}${txt.slice(1)}`);
   tlNew.classList.remove("hidden");
 }
 
+// Catena spalla-anca-ginocchio-malleolo-punta con gli stessi colori della gamba 3D (dal vivo e nel report)
+function drawChain(g, P, u) {
+  g.save();
+  [C_FOOT, C_THIGH, C_SHANK, C_FOOT].forEach((c, i) => { if (P[i] && P[i + 1]) strokeLine(g, [P[i], P[i + 1]], c, (i === 1 || i === 2 ? 8 : 6) * u); });
+  P.forEach((p, i) => { if (p) joint(g, p, (i === 2 ? 9 : 7) * u, [C_FOOT, C_THIGH, C_KNEE, C_SHANK, C_FOOT][i]); });
+  g.restore();
+}
 function testFrame(lm, t) {
-  if (tlCanvas.width !== video.videoWidth || tlCanvas.height !== video.videoHeight) { tlCanvas.width = video.videoWidth; tlCanvas.height = video.videoHeight; }
+  if (tlCanvas.width !== video.videoWidth || tlCanvas.height !== video.videoHeight) { tlCanvas.width = video.videoWidth; tlCanvas.height = video.videoHeight; tlView.fit(); }
   tlCtx.drawImage(video, 0, 0, tlCanvas.width, tlCanvas.height);
   const I = TL_IDX[testCfg.lato || "SX"];
   const P = {}, ok = {};
@@ -1541,6 +1936,7 @@ function testFrame(lm, t) {
     tl.fr.push([Math.round(t * 1000) / 1000, Math.round(performance.now()), r1(K), r1(H), r1(A), r1(T), ok.hip ? r1(P.hip[1]) : null, Math.round(vis * 100) / 100]);
     if (tl.state === "pos") while (tl.fr.length && t - tl.fr[0][0] > TL_PRE) tl.fr.shift();
   }
+  if (lm) misFrame(lm, K);
   K = K == null ? (tlF.k.reset(), null) : tlF.k.filter(K, t);
   H = H == null ? (tlF.h.reset(), null) : tlF.h.filter(H, t);
   A = A == null ? (tlF.a.reset(), null) : tlF.a.filter(A, t);
@@ -1550,15 +1946,11 @@ function testFrame(lm, t) {
   document.getElementById("tlA").textContent = tlFmt(A);
   document.getElementById("tlT").textContent = tlFmt(T);
 
-  // Scheletro del lato ripreso: spalla-anca-ginocchio-caviglia-tallone-punta
+  // Scheletro del lato ripreso: spalla, anca, ginocchio, malleolo, punta
+  tlView.clear(); misDraw(tlView);
   if (lm) {
-    const u = tlCanvas.height / 120, chain = ["sh", "hip", "kn", "an", "he", "toe"].filter(k => ok[k]);
-    tlCtx.save(); tlCtx.lineCap = tlCtx.lineJoin = "round";
-    const path = () => { tlCtx.beginPath(); chain.forEach((k, i) => i ? tlCtx.lineTo(...P[k]) : tlCtx.moveTo(...P[k])); };
-    path(); tlCtx.strokeStyle = "rgba(0,0,0,.6)"; tlCtx.lineWidth = 2.2 * u; tlCtx.stroke();
-    path(); tlCtx.strokeStyle = COL; tlCtx.lineWidth = 1.3 * u; tlCtx.stroke();
-    for (const k of chain) { tlCtx.beginPath(); tlCtx.arc(...P[k], 1.6 * u, 0, 2 * Math.PI); tlCtx.fillStyle = "#fff"; tlCtx.fill(); }
-    tlCtx.restore();
+    if (ok.an) tlView.follow(lm[I.an].x);
+    drawChain(tlView.ctx, ["sh", "hip", "kn", "an", "toe"].map(k => ok[k] ? tlView.pt(lm[I[k]]) : null), clamp(tlView.h / 820, 0.6, 1.5));
   }
 
   tlFpsN++;
@@ -1570,22 +1962,22 @@ function testFrame(lm, t) {
       if (tl.tVai == null) tl.tVai = t;
       const left = TL_CMJ_REC - (t - tl.tVai);
       tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
-      if (left <= 0) { tl.state = "esito"; tlBig.classList.add("hidden"); tlSet("grey", "CMJ registrato"); tlSave(true, null); tlNew.classList.remove("hidden"); }
-    } else if (tl.state === "pos") tlSet("grey", lm ? "CMJ: tocca Registra" : "Giocatore non trovato");
+      if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", "Salvata  ·  CMJ registrato"); tlNew.classList.remove("hidden"); }
+    } else if (tl.state === "pos") tlSet("grey", lm ? "Quando è pronto, tocca Registra" : "Atleta non trovato");
     return;
   }
   const target = testCfg.ang;
 
   if (tl.state === "pos") {
     const miss = ["hip", "kn", "an"].filter(k => !ok[k]).map(k => TL_NOMI[k]);
-    if (!lm || miss.length) { tl.buf = []; tlSet("red", lm ? `Non visibili: ${miss.join(", ")}` : "Giocatore non trovato"); return; }
-    if (Math.abs(K - target) > TL_TOL) { tl.buf = []; tlSet("red", `Ginocchio ${Math.round(K)}°  ·  obiettivo ${target}° ±${TL_TOL}`); return; }
+    if (!lm || miss.length) { tl.buf = []; tlSet("red", lm ? `Non si vede: ${miss.join(", ")}` : "Atleta non trovato"); return; }
+    if (Math.abs(K - target) > TL_TOL) { tl.buf = []; tlSet("red", K > target ? `Scendi di ${Math.round(K - target)}°` : `Sali di ${Math.round(target - K)}°`, K); return; }
     tl.buf.push([t, K]);
     while (tl.buf.length && t - tl.buf[0][0] > TL_HOLD) tl.buf.shift();
     let lo = Infinity, hi = -Infinity; for (const [, k] of tl.buf) { lo = Math.min(lo, k); hi = Math.max(hi, k); }
-    if (hi - lo >= TL_STILL) { tl.buf = [[t, K]]; tlSet("red", "Fermo! Si sta muovendo"); return; }
+    if (hi - lo >= TL_STILL) { tl.buf = [[t, K]]; tlSet("red", "Fermo, si sta muovendo", K); return; }
     const held = t - tl.buf[0][0];
-    if (held < TL_HOLD - 0.02) { tlSet("amber", `Fermo… ${held.toFixed(1).replace(".", ",")} / ${TL_HOLD} s`); return; }
+    if (held < TL_HOLD - 0.02) { tlSet("amber", `Fermo così… ${num(TL_HOLD - held, 1)} s`, K); return; }
     tl.state = "vai"; tl.tVai = t; tl.angVai = K; tl.minK = K;
     tlBig.textContent = "VAI"; tlBig.className = "vai"; tlBeep(); tlRecStart();
     tlSet("green", `Partenza a ${Math.round(K)}°`);
@@ -1606,28 +1998,28 @@ function testFrame(lm, t) {
 }
 
 async function testLiveOpen() {
-  const msg = document.getElementById("tsMsg");
-  if (!landmarker) { msg.textContent = "Modello ancora in caricamento, riprova tra poco"; return; }
+  const msg = $("tsMsg"), go = $("tsGo"), t = m => { msg.textContent = m; };
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); // sbloccato dal tocco (iOS)
-  if (audioCtx.state === "suspended") audioCtx.resume();
+  if (audioCtx.state !== "running") audioCtx.resume(); // anche "interrupted" (iPad bloccato, chiamata)
   lvStart(); // permesso sensori chiesto dentro il tocco (iOS)
-  try {
-    if (!video.srcObject) { msg.textContent = "Avvio camera…"; await startCamera(); keepAwake(); overlay.classList.add("hidden"); }
-  } catch (e) { msg.textContent = `Errore camera: ${e.message || e.name}`; return; }
-  msg.textContent = "";
-  document.getElementById("tlAth").textContent = testAthlete ? testAthlete.cognome : "";
-  document.getElementById("tlTipo").textContent = `${testCfg.tipo === "CMJ" ? "CMJ" : "SJ " + testCfg.ang + "°"} · ${testCfg.lato}`;
+  go.disabled = true;
+  try { if (!camLive()) { t("Avvio la camera…"); await openCamera(); } }
+  catch (e) { console.error(e); go.disabled = false; t(camErr(e)); return; }
+  try { if (!landmarker) { t("Carico il modello…"); await loadModel(); } }
+  catch (e) { console.error(e); go.disabled = false; t("Il modello non si è caricato: riprova"); return; }
+  tsRender();
+  $("tlAth").textContent = testAthlete ? testAthlete.cognome : "";
+  $("tlTipo").textContent = `${tipoTxt(testCfg.tipo, testCfg.ang)} · lato ${testCfg.lato === "DX" ? "destro" : "sinistro"}`;
+  $("testLive").classList.remove("hidden");
   tlReset(); tlFpsN = 0; tlFpsT0 = performance.now(); tlSavedUi();
-  testOn = true;
-  document.getElementById("testLive").classList.remove("hidden");
-  if (!loopOn) { loopOn = true; schedule(); }
+  testOn = true; misReset(); tlView.fit();
 }
-document.getElementById("tsGo").addEventListener("click", testLiveOpen);
+$("tsGo").addEventListener("click", testLiveOpen);
 tlNew.addEventListener("click", tlReset);
-document.getElementById("tlEnd").addEventListener("click", () => {
+$("tlEnd").addEventListener("click", () => {
   if (tl?.rec && tl.state !== "esito") try { tl.rec.r.stop(); } catch {} // prova interrotta: niente salvataggio
-  testOn = false; tl = null;
-  document.getElementById("testLive").classList.add("hidden");
+  testOn = false; tl = null; misReset();
+  $("testLive").classList.add("hidden"); tsRender();
   angleFilter.reset(); hipFilter.reset(); filterSide = null; // l'allenamento riparte pulito
 });
 
@@ -1638,12 +2030,11 @@ const LV_OK = 1, lvEl = document.getElementById("tlLevel");
 let lvOn = false, lvG = null;
 function lvStart() {
   if (lvOn) return;
-  const go = () => { lvOn = true; window.addEventListener("devicemotion", lvMotion); };
+  const go = () => { lvOn = true; window.addEventListener("devicemotion", lvMotion); }, no = () => lvEl.classList.add("hidden");
   if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
-    DeviceMotionEvent.requestPermission().then(r => r === "granted" ? go() : (lvEl.textContent = "Livella: permesso negato"))
-      .catch(() => { lvEl.textContent = "Livella: permesso negato"; });
+    DeviceMotionEvent.requestPermission().then(r => r === "granted" ? go() : no()).catch(no);
   } else if (typeof DeviceMotionEvent !== "undefined") go();
-  else lvEl.textContent = "Livella non disponibile";
+  else no();
 }
 function lvMotion(e) {
   const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
@@ -1655,9 +2046,8 @@ function lvMotion(e) {
   const xs = x * Math.cos(ang) + y * Math.sin(ang), ys = -x * Math.sin(ang) + y * Math.cos(ang); // assi dello schermo
   const lat = Math.abs(Math.atan2(xs, Math.abs(ys)) * 180 / Math.PI);
   const avi = Math.abs(Math.asin(Math.max(-1, Math.min(1, z / n))) * 180 / Math.PI);
-  const f = v => v.toFixed(1).replace(".", ",") + "°";
-  lvEl.className = lat <= LV_OK && avi <= LV_OK ? "ok" : "ko";
-  lvEl.innerHTML = `<span>↔ ${f(lat)}</span><span>↕ ${f(avi)}</span>`;
+  const ok = lat <= LV_OK && avi <= LV_OK;
+  lvEl.className = "chip " + (ok ? "ok" : "ko"); lvEl.textContent = ok ? "iPad dritto" : lat >= avi ? `iPad ruotato di ${num(lat, 1)}°` : `iPad inclinato di ${num(avi, 1)}°`;
 }
 
 // ---------- TEST · Prove: analisi dal video frame per frame, eventi, risultati ----------
@@ -1700,9 +2090,10 @@ async function taAnalyze(prova) {
   const TA_W3 = [...J5.map(k => C[k]), ...J5.map(k => O[k])]; // anca, ginocchio, caviglia, tallone, punta: lato camera, poi l'altro
   const I = TL_IDX[prova.lato || "SX"], W = taVid.videoWidth, Hh = taVid.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 }));
   const busy = document.getElementById("taBusy"), seen = new Set();
+  busy.innerHTML = '<span>Analisi del video</span><div class="taBar"><i></i></div>'; const bar = busy.querySelector("i");
   let doppi = 0;
   for (let i = 0; i < n; i++) {
-    if (!taOpen) throw new Error("annullata");
+    if (!taOpen || taCur !== prova) throw new Error("annullata");
     let fi = null;
     for (const off of [0.5, 0.3, 0.7]) {
       const mt = await taSeek(taVid, (i + off) / fps);
@@ -1729,7 +2120,7 @@ async function taAnalyze(prova) {
       row.hy = ok.hip ? r1(P.hip[1]) : null;
       row.p = Object.keys(I).map(k => ok[k] ? [Math.round(P[k][0]), Math.round(P[k][1])] : null); // spalla, anca, ginocchio, caviglia, tallone, punta
     }
-    if (i % 10 === 0) busy.textContent = `Analisi del video… ${Math.round(100 * i / n)}%`;
+    if (i % 5 === 0) bar.style.width = `${Math.round(100 * i / n)}%`;
   }
   const ana = { fps, rows, doppi };
   taClean(ana, prova.tibia_cm);
@@ -1859,12 +2250,13 @@ function taEsito(p) {
 }
 async function taSaveAna(prova) {
   const ana = prova.ana;
-  await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { Object.assign(g.result, { ana, valida: prova.valida, motivo: prova.motivo, live_valida: prova.live_valida, live_motivo: prova.live_motivo }); st.put(g.result); } }; });
+  await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { Object.assign(g.result, { ana, tibia_cm: prova.tibia_cm ?? null, femore_cm: prova.femore_cm ?? null, valida: prova.valida, motivo: prova.motivo, live_valida: prova.live_valida, live_motivo: prova.live_motivo }); st.put(g.result); } }; });
 }
+const taMis = p => (p.tibia_cm ? `tibia ${cm1(p.tibia_cm)} cm` : "tibia non misurata") + (p.femore_cm ? ` · femore ${cm1(p.femore_cm)} cm` : p.arto_cm ? ` · arto ${cm1(p.arto_cm)} cm` : ""); // misure usate nella prova
 function taHeadRender(prova) {
-  const dt = new Date(prova.ts), esc = v => String(v ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  const dt = new Date(prova.ts);
   document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +
-    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>tibia ${prova.tibia_cm ?? "--"} cm · arto ${prova.arto_cm ?? "--"} cm</div>`;
+    `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>${taMis(prova)}</div>`;
 }
 
 // Giorno mostrato nell'elenco delle prove (53.1): oggi di base, menu con tutti i giorni dell'atleta che hanno prove
@@ -1899,22 +2291,29 @@ async function taLoad(id) {
   const list = await taRenderList(id), prova = list.find(p => p.client_id === id);
   if (!prova) return;
   taCur = prova;
-  document.getElementById("taTitle").textContent = "Report salto";
+  $("taTitle").textContent = "Report salto"; $("taExp").disabled = $("taPdf").disabled = false;
+  const pr = loadProfiles()[prova.atleta_id] || {};
+  if (prova.tibia_cm == null && pr.tibiaCm) { // prova fatta prima di avere la tibia: si usa quella misurata dopo
+    prova.tibia_cm = pr.tibiaCm; prova.femore_cm = pr.femoreCm ?? null;
+    const sh = prova.ana?.rows && !prova.ana.cmPx ? taMed(prova.ana.rows.map(r => r.sh)) : null; if (sh) prova.ana.cmPx = pr.tibiaCm / sh;
+  }
   taHeadRender(prova);
-  for (const id of ["taRes", "taTabBox", "taEv"]) document.getElementById(id)._h = null;
   const busy = document.getElementById("taBusy");
   for (const id of ["taRes", "taTabBox", "taEv"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
   if (!prova.video) { busy.textContent = "Questa prova non ha il video"; busy.classList.remove("hidden"); return; }
   busy.textContent = "Apro il video…"; busy.classList.remove("hidden");
   try {
     await taVideo(prova);
+    if (taCur !== prova) return; // intanto si è aperta un'altra prova
     if (!prova.ana?.rows || prova.ana.v !== TA_V) { // prova mai analizzata o analizzata con la versione vecchia
+      if (!landmarker) { busy.textContent = "Carico il modello…"; await loadModel(); }
       const ana = await taAnalyze(prova);
       ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana);
       prova.ana = ana; taEsito(prova); await taSaveAna(prova); taRenderList(id);
     } else if (!("live_valida" in prova)) { taEsito(prova); await taSaveAna(prova); taRenderList(id); } // prove già analizzate: esito dal video una volta
     taHeadRender(prova);
-  } catch (e) { busy.textContent = `Errore: ${e.message || e}`; return; }
+  } catch (e) { if (taCur === prova) busy.textContent = `Errore: ${e.message || e}`; return; }
+  if (taCur !== prova) return;
   busy.classList.add("hidden");
   taSlider.max = prova.ana.rows.length - 1;
   taSel = "stc";
@@ -1923,15 +2322,7 @@ async function taLoad(id) {
 function taDraw() {
   const R = taCur.ana.rows[taIdx];
   taCtx.drawImage(taVid, 0, 0, taCanvas.width, taCanvas.height);
-  if (R?.p) {
-    const u = taCanvas.height / 120, pts = R.p.filter((q, i) => q && i !== 4); // piede = malleolo → punta (53.3), niente tallone
-    taCtx.save(); taCtx.lineCap = taCtx.lineJoin = "round";
-    const path = () => { taCtx.beginPath(); pts.forEach((q, i) => i ? taCtx.lineTo(...q) : taCtx.moveTo(...q)); };
-    path(); taCtx.strokeStyle = "rgba(0,0,0,.6)"; taCtx.lineWidth = 2.2 * u; taCtx.stroke();
-    path(); taCtx.strokeStyle = COL; taCtx.lineWidth = 1.3 * u; taCtx.stroke();
-    for (const q of pts) { taCtx.beginPath(); taCtx.arc(...q, 1.6 * u, 0, 2 * Math.PI); taCtx.fillStyle = "#fff"; taCtx.fill(); }
-    taCtx.restore();
-  }
+  if (R?.p) drawChain(taCtx, [0, 1, 2, 3, 5].map(i => R.p[i]), taCanvas.height / 820); // piede = malleolo → punta (53.3), niente tallone
   const ev = TA_EV.find(([k]) => taCur.ana.ev[k] === taIdx);
   const f = v => v == null ? "--" : Math.round(v) + "°";
   const chip = (l, v, c = "") => `<span class="${c}"><small>${l}</small>${v}</span>`;
@@ -1948,6 +2339,12 @@ document.querySelector(".taSeg").addEventListener("click", e => {
 // Gamba 3D frame per frame dai punti 3D del modello (worldLandmarks: metri, origine tra le anche, y in basso).
 // Con una sola camera di lato la profondità è STIMATA dal modello. Il salto (spostamento verticale) viene dall'anca 2D in cm.
 // Trascina = ruota; doppio tocco = torna alla vista iniziale.
+const TA_Z = 1.2; // i grafici si disegnano ingranditi del 20%: testi leggibili con l'iPad sul supporto
+const taCtx2 = c => { // canvas alla risoluzione dello schermo → [contesto, larghezza, altezza] in unità del disegno
+  const k = (window.devicePixelRatio || 1) * TA_Z, W = c.clientWidth / TA_Z, H = c.clientHeight / TA_Z; if (!W || !H) return [];
+  c.width = W * k; c.height = H * k; const g = c.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H); return [g, W, H];
+};
+const taAt = (c, e) => ((e.clientX - c.getBoundingClientRect().left) / TA_Z - c._geo.x0) / c._geo.pw; // tocco → posizione 0-1 sull'asse del tempo
 const ta3 = { yaw: -0.6, pitch: 0.2, el: null, cv: null };
 function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF) invece che nel riquadro
   const box = document.getElementById("ta3d"), a = taCur?.ana; if (!box || !a) return;
@@ -1959,7 +2356,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
     ta3.cv.addEventListener("pointerup", () => drag = null); ta3.cv.addEventListener("pointercancel", () => drag = null);
     ta3.cv.addEventListener("dblclick", () => { ta3.yaw = -0.6; ta3.pitch = 0.2; ta3dDraw(); });
   }
-  const c = out ? out.c : ta3.cv, dpr = out ? out.k : window.devicePixelRatio || 1, W = out ? out.W : box.clientWidth, H = out ? out.H : box.clientHeight;
+  const c = out ? out.c : ta3.cv, dpr = out ? out.k : (window.devicePixelRatio || 1) * TA_Z, W = out ? out.W : box.clientWidth / TA_Z, H = out ? out.H : box.clientHeight / TA_Z;
   if (!W || !H) return;
   if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = W * dpr; c.height = H * dpr; }
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -2058,18 +2455,15 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   if (up != null && up >= 2.5) pill([sc[0], sc[1] + 18], `punta su ${Math.round(up)} cm`, "#ff375f");
   if (out) return;
   font(10); g.fillStyle = "#6e7079"; g.textAlign = "left"; g.textBaseline = "bottom";
-  g.fillText("Trascina = ruota · doppio tocco = vista iniziale · profondità stimata", 14, H - 10);
+  g.fillText(W > 330 ? "Trascina per ruotare, due tocchi per tornare · profondità stimata" : "Trascina per ruotare · profondità stimata", 14, H - 10);
 }
 // Grafico ginocchio e caviglia frame per frame (stile del trocantere): tratteggi = eventi, linea bianca e pallini = frame mostrato. Tocco = vai a quel frame.
 const taChartEl = document.getElementById("taChart");
 function taChart() {
   const a = taCur?.ana; if (!a) return;
-  const c = taChartEl, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
-  if (!W || !H) return;
-  c.width = W * dpr; c.height = H * dpr;
-  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const c = taChartEl, [g, W, H] = taCtx2(c); if (!g) return;
   const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
-  const R = a.rows, n = R.length, L = 40, Rt = 16, T = 40, B = 22;
+  const R = a.rows, n = R.length, L = 40, Rt = 16, T = 74, B = 22; // in alto: legenda, poi due righe di etichette
   const vals = R.flatMap(r => [r.k, r.a]).filter(v => v != null);
   if (!vals.length) return;
   const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
@@ -2094,12 +2488,11 @@ function taChart() {
     const i = a.ev[k]; if (i == null) continue;
     g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(X(i), T - 2); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
   }
-  const used = [];
+  const righe = [-99, -99]; // fine dell'ultima etichetta di ogni riga: chi non ci sta scende
   for (const [k, l] of TA_EV) {
     const i = a.ev[k]; if (i == null) continue;
-    const tw = g.measureText(l).width + 12; let px = Math.min(W - Rt - tw, Math.max(L, X(i) - tw / 2)), py = T - 22;
-    if (used.some(u => px < u + 4)) py = T - 4; // etichette vicine: la seconda scende di una riga
-    used.push(px + tw);
+    const tw = g.measureText(l).width + 12, px = Math.min(W - Rt - tw, Math.max(L, X(i) - tw / 2)), q = px > righe[0] + 4 ? 0 : 1, py = T - 40 + 18 * q;
+    righe[q] = px + tw;
     g.fillStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.roundRect(px, py, tw, 16, 8); g.fill();
     g.fillStyle = "#c9cad0"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, px + 6, py + 8.5);
   }
@@ -2129,7 +2522,7 @@ function taChart() {
 }
 taChartEl.addEventListener("click", e => {
   const a = taCur?.ana, geo = taChartEl._geo; if (!a || !geo) return;
-  const r = taChartEl.getBoundingClientRect(), f = (e.clientX - r.left - geo.x0) / geo.pw;
+  const f = taAt(taChartEl, e);
   taStop(); taGo(Math.round(Math.max(0, Math.min(1, f)) * (a.rows.length - 1)));
 });
 // Trocantere (anca): spostamento verticale nel tempo, 0 = posizione all'inizio della spinta, + = in alto.
@@ -2159,10 +2552,7 @@ function taFit(pts) { // retta ai minimi quadrati: y = q + p·x
 }
 function taHip() {
   const a = taCur?.ana; if (!a) return;
-  const c = taHipEl, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
-  if (!W || !H) return;
-  c.width = W * dpr; c.height = H * dpr;
-  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const c = taHipEl, [g, W, H] = taCtx2(c); if (!g) return;
   const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
   const R = a.rows, e = a.ev, s = a.cmPx, cmv = taCm(a);
   let [w0, w1] = taHipWin(a); if (cmv && cmv.cm >= 1) w0 = Math.max(0, Math.min(w0, cmv.at - 3));
@@ -2244,7 +2634,7 @@ function taHip() {
 }
 taHipEl.addEventListener("click", e => {
   const a = taCur?.ana, geo = taHipEl._geo; if (!a || !geo) return;
-  const r = taHipEl.getBoundingClientRect(), f = (e.clientX - r.left - geo.x0) / geo.pw;
+  const f = taAt(taHipEl, e);
   if (f < -0.05 || f > 1.05) return;
   taStop(); taGo(geo.w0 + Math.round(Math.max(0, Math.min(1, f)) * (geo.w1 - geo.w0)));
 });
@@ -2261,10 +2651,7 @@ function taSpinta(a) {
 const taPushEl = document.getElementById("taPush");
 function taPush() {
   const a = taCur?.ana; if (!a) return;
-  const c = taPushEl, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
-  if (!W || !H) return;
-  c.width = W * dpr; c.height = H * dpr;
-  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const c = taPushEl, [g, W, H] = taCtx2(c); if (!g) return;
   const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
   const R = a.rows, sp = taSpinta(a);
   font(12); g.textBaseline = "top"; g.textAlign = "left";
@@ -2328,15 +2715,15 @@ function taPush() {
 }
 taPushEl.addEventListener("click", e => {
   const a = taCur?.ana, geo = taPushEl._geo; if (!a || !geo) return;
-  const r = taPushEl.getBoundingClientRect(), f = (e.clientX - r.left - geo.x0) / geo.pw;
+  const f = taAt(taPushEl, e);
   if (f < -0.05 || f > 1.05) return;
   taStop(); taGo(geo.w0 + Math.round(Math.max(0, Math.min(1, f)) * (geo.w1 - geo.w0)));
 });
 async function taGo(i) {
   if (!taCur?.ana) return;
-  taIdx = Math.max(0, Math.min(taCur.ana.rows.length - 1, i));
-  await taSeek(taVid, taCur.ana.rows[taIdx].t);
-  taDraw();
+  const p = taCur; taIdx = Math.max(0, Math.min(p.ana.rows.length - 1, i));
+  await taSeek(taVid, p.ana.rows[taIdx].t);
+  if (taCur === p) taDraw(); // chiusa o cambiata mentre il video cercava il fotogramma: niente disegno
 }
 function taRenderEv() {
   const a = taCur.ana, R = a.rows, box = document.getElementById("taEv");
@@ -2397,15 +2784,19 @@ document.querySelector(".taSpd").addEventListener("click", e => {
   taRate = Number(b.dataset.r); if (taVid) taVid.playbackRate = taRate;
   document.querySelectorAll(".taSpd button").forEach(x => x.classList.toggle("on", x === b));
 });
-document.getElementById("tlProve").addEventListener("click", async () => {
+async function taOpenList() { // Prove: dalla camera del test o dalla preparazione (qui senza camera)
   if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
-  taOpen = true; taOv.classList.remove("hidden");
+  if (!testAthlete) { openMosaic("test"); return; }
+  taOpen = true; taCur = null; $("taExp").disabled = $("taPdf").disabled = true;
+  for (const id of ["taHead", "taRes", "taTabBox", "taEv", "taTime"]) { $(id).innerHTML = ""; $(id)._h = null; }
+  taCtx.clearRect(0, 0, taCanvas.width, taCanvas.height); taOv.classList.remove("hidden");
   taDay = new Date().toDateString();
   let list = await taRenderList(null);
   if (!list.length && taDays.length) { taDay = taDays[0][0]; list = await taRenderList(null); } // oggi niente: ultimo giorno con prove
   if (list.length) taLoad(list[list.length - 1].client_id);
-  else { document.getElementById("taTitle").textContent = "Prove"; document.getElementById("taBusy").classList.add("hidden"); }
-});
+  else { $("taTitle").textContent = `Prove di ${testAthlete.cognome}`; $("taBusy").textContent = "Nessuna prova salvata"; $("taBusy").classList.remove("hidden"); }
+}
+$("tlProve").addEventListener("click", taOpenList); $("tsProve").addEventListener("click", taOpenList);
 // Esporta la prova aperta: video + CSV frame per frame + JSON completo (condivisione iOS → File / AirDrop / chat)
 document.getElementById("taExp").addEventListener("click", async () => {
   const p = taCur; if (!p) return;
@@ -2503,7 +2894,7 @@ async function taPdf() {
   const [c1, g1] = white(); top(g1, 1);
   caps(g1, `Report salto · ${p.tipo === "CMJ" ? "CMJ" : "Squat jump " + p.ang_obiettivo + "°"}`, M, 140, 16, RED);
   txt(g1, p.atleta || "Atleta", M, 206, 62, INK, 800);
-  txt(g1, `Lato ${p.lato === "DX" ? "destro" : "sinistro"}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  tibia ${p.tibia_cm ?? "--"} cm  ·  arto ${p.arto_cm ?? "--"} cm`, M, 248, 20, MUT);
+  txt(g1, `Lato ${p.lato === "DX" ? "destro" : "sinistro"}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
   // numeri: altezza grande in scuro + 4 schede chiare
   const ky = 288, kh = 250, bw = 440;
   tile(g1, M, ky, bw, kh, 22);
@@ -2554,10 +2945,10 @@ async function taPdf() {
   const note = [
     ["Ripresa", `Video ${a.fps} fps dalla camera laterale dell'iPad, punti del corpo da MediaPipe Pose, lato ${p.lato === "DX" ? "destro" : "sinistro"}.`],
     ["Altezza", "g · tempo di volo² / 8. Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo)."],
-    ["Scala", "Centimetri dalla tibia misurata dell'atleta. Frame non affidabili scartati e stimati."],
+    ["Scala", `Centimetri dalla tibia dell'atleta${p.misura === "pedane" ? ", misurata con le pedane VALD" : ""}. Frame non affidabili scartati e stimati.`],
     ["Spinta", "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana."],
     ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
-    ["Gamba 3D", "Profondità stimata dal modello con una sola camera; piede = segmento malleolo → punta, appoggiato al suolo quando la punta è a terra."],
+    ["Gamba 3D", "Profondità stimata con una sola camera. Piede = malleolo → punta, appoggiato quando la punta tocca il suolo."],
   ];
   note.forEach(([h, s], k) => { const w = (PW - 2 * M - 40) / 3, x = M + (k % 3) * (w + 20), yy = y2 + Math.floor(k / 3) * 128;
     softc(g2, x, yy, w, 114, 14); caps(g2, h, x + 20, yy + 30, 12, RED);
@@ -2578,42 +2969,41 @@ document.getElementById("taPdf").addEventListener("click", async e => {
     window._taLastPdf = f; // per le prove
     try { if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f], title: nome }); return; } } catch (er) { if (er.name === "AbortError") return; }
     const l = document.createElement("a"); l.href = URL.createObjectURL(f); l.download = nome; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 5000);
-  } catch (er) { console.error(er); alert("PDF non riuscito: " + (er.message || er)); }
+  } catch (er) { console.error(er); toast("PDF non riuscito: " + (er.message || er), { ko: true, ms: 6000 }); }
   finally { b.disabled = false; b.textContent = "PDF"; }
 });
 document.getElementById("taClose").addEventListener("click", () => {
   taStop(); taOpen = false; taCur = null; taOv.classList.add("hidden");
   if (taVid) { taVid.removeAttribute("src"); taVid.load(); } if (taUrl) { URL.revokeObjectURL(taUrl); taUrl = null; }
-  tlReset(); // si riparte dalla posizione
+  if (testOn) { tlReset(); tlSavedUi(); } // si riparte dalla posizione
 });
-document.getElementById("modeTest").addEventListener("click", tsRender);
-tsRender();
 
 // ---------- Avvio ----------
-btn.addEventListener("click", async () => {
-  btn.disabled = true;
-  setStatus("Avvio camera…");
-  try {
-    await startCamera();
-    keepAwake();
-    overlay.classList.add("hidden");
-    if (!loopOn) { loopOn = true; schedule(); }
-  } catch (e) {
-    console.error(e);
-    btn.disabled = false;
-    setStatus(`Errore camera: ${e.message || e.name}`);
-  }
+// La camera parte quando si entra in Allenamento o nel Test; il modello si carica subito in sottofondo.
+let modelP = null, camP = null;
+const loadModel = () => modelP ||= initModel().catch(e => { modelP = null; throw e; }); // se fallisce, il prossimo tentativo riparte da capo
+const camLive = () => !!video.srcObject?.getVideoTracks?.().some(t => t.readyState === "live");
+const camErr = e => ({ NotAllowedError: "Serve il permesso della camera: tocca Riprova e poi Consenti", NotFoundError: "Camera non trovata", NotReadableError: "La camera è occupata da un'altra app" }[e.name] || `Camera non disponibile (${e.message || e.name})`);
+async function openCamera() {
+  if (camLive()) return;
+  camP ||= startCamera().finally(() => { camP = null; }); // un'apertura alla volta
+  await camP; keepAwake();
+  if (!loopOn) { loopOn = true; schedule(); }
+}
+async function startCam() {
+  try { if (!camLive()) { camState("Avvio la camera…"); await openCamera(); } }
+  catch (e) { console.error(e); camState(camErr(e), true); return; }
+  try { if (!landmarker) { camState("Carico il modello…"); await loadModel(); } }
+  catch (e) { console.error(e); camState("Il modello non si è caricato", true); return; }
+  camState("");
+}
+retryBtn.addEventListener("click", startCam);
+// Al ritorno dal background iPadOS può aver chiuso la camera: riparte da sola
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !video.srcObject) return;
+  if (!camLive()) startCam(); else video.play().catch(() => {});
 });
 
-(async () => {
-  try {
-    const delegate = await initModel();
-    btn.textContent = "Avvia camera";
-    btn.disabled = false;
-    setStatus(`Modello pronto (${delegate}). Ripresa laterale, camera all'altezza del ginocchio.`);
-  } catch (e) {
-    console.error(e);
-    btn.textContent = "Errore";
-    setStatus(`Errore caricamento modello: ${e.message || e}`);
-  }
-})();
+applyProfile(); // tibia, peso, soglia, recupero, velocità minima e carico dell'atleta aperto
+renderAthlete(); tsRender(); figHome(); homeUi();
+loadModel().catch(e => console.error(e)); // l'errore si vede entrando in Allenamento o nel Test, con Riprova

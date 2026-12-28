@@ -2,181 +2,237 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="53.4">
+  <meta name="app-build" content="54">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#08090b">
   <meta name="apple-mobile-web-app-title" content="SquatAngle">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=53.4">
+  <link rel="stylesheet" href="style.css?v=54">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
+  <!-- Icone (tratto unico, colore del testo) -->
+  <svg class="defs" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.2 12 4.5l8 6.7M6.2 9.6V19h11.6V9.6"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 18.5V6M6.5 11 12 5.5l5.5 5.5"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19V12M12 19V5M19 19v-9"/></symbol>
+    <symbol id="i-again" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4.5V9h-4.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path class="fill" d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4A.8.8 0 0 0 8 5.6Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-width="3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.7"/><path d="M4.8 19.5c1-3.7 3.8-5.4 7.2-5.4s6.2 1.7 7.2 5.4"/></symbol>
+  </svg>
+
   <main id="stage">
+    <!-- ===== Camera ===== -->
     <section id="camWrap">
       <video id="video" playsinline muted autoplay></video>
-      <canvas id="canvas"></canvas>
+      <canvas id="canvas" class="cam"></canvas>
+      <div class="shade"></div>
+      <canvas id="ovl" class="ovl"></canvas>
       <div id="hud">
-        <div class="angle"><span class="lbl" id="side">--</span><span id="ang">--</span></div>
-        <div class="angle"><span class="lbl">REP</span><span id="reps">0</span></div>
-        <div class="angle"><span class="lbl">VEL</span><span id="vel">--</span></div>
-        <div class="angle"><span class="lbl">W</span><span id="pow">--</span></div>
-        <div id="fps">-- fps</div>
+        <small>Ginocchio <span id="side">--</span></small><b id="ang">--</b>
       </div>
-      <div id="countdown" class="hidden"></div>
-      <canvas id="liveBars" class="hidden"></canvas>
+      <div id="camChips"><span id="pedChip" class="chip hidden"></span><span id="fps" class="chip ghost">-- fps</span></div>
+      <div id="countdown" class="hidden"><svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="p" cx="22" cy="22" r="19"/></svg><div><small>Recupero</small><b id="cdTxt"></b></div></div>
+      <div id="roiBar" class="hidden"><span>Trascina il riquadro sull'atleta, dall'angolo cambi la misura</span><button id="roiDone" class="bt pri">Fatto</button></div>
+      <div id="camMsg"><i class="spin"></i><p id="status">Caricamento…</p><button id="startBtn" class="bt pri hidden">Riprova</button></div>
+
       <div id="summary" class="hidden">
         <div class="sumBox">
-          <div class="sumHd" id="sumName"></div>
+          <div class="sumHd"><div><small id="sumSub"></small><h2 id="sumName"></h2></div>
+            <div id="sumRec" class="hidden"><svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="p" cx="22" cy="22" r="19"/></svg><div><b id="sumRecTxt"></b><small>recupero</small></div></div></div>
           <div class="quad">
-            <div><b id="sumVel">--</b><span>vel. media m/s</span></div>
-            <div><b id="sumPow">--</b><span>potenza media W</span></div>
-            <div><b id="sumSer">0</b><span>serie</span></div>
-            <div><b id="sumRep">0</b><span>ripetizioni</span></div>
+            <div><b>--</b><span></span></div><div><b>--</b><span></span></div><div><b>--</b><span></span></div><div><b>--</b><span></span></div>
           </div>
           <canvas id="sumBars" class="hidden"></canvas>
-          <div id="sumRec"></div>
-          <div class="sumBtns"><button id="sumClose">Chiudi</button><button id="sumNext" class="hidden">Prossimo atleta</button></div>
+          <div class="sumBtns"><button id="sumNext" class="bt hidden">Prossimo atleta</button><button id="sumClose" class="bt go">Chiudi</button></div>
         </div>
       </div>
     </section>
 
+    <!-- ===== Pannello (sempre a destra) ===== -->
     <aside id="sidePanel">
-      <div class="panHd"><h1>Allenamento</h1><button id="updBtn" aria-label="Impostazioni">⚙︎</button></div>
-      <div id="setBox" class="card2 hidden">
-        <h3>Impostazioni</h3>
-        <div id="updBox" class="row"><span id="updTxt"></span><button id="updNow">Controlla</button></div>
-        <div class="row">Beep <button id="beepBtn" class="tog">On</button></div>
-        <div class="row">Voce "Più veloce" <button id="voiceBtn" class="tog">On</button></div>
-        <div class="row">MV Performance <button id="mvBtn" class="tog">Accedi</button></div>
-        <div id="mvMsg" class="setup"></div>
-        <div class="row">Posizione iPad <button id="setupBtn">Controlla</button></div>
-        <div id="setupMsg" class="setup"></div>
-        <div class="row">Area di analisi <button id="roiBtn" class="tog">Off</button></div>
-        <div class="row">Modalità <button id="modeBtn" class="tog">Cambia</button></div>
+      <header class="pHd">
+        <button id="homeBtn" class="icb" aria-label="Inizio"><svg class="ic"><use href="#i-home"/></svg></button>
+        <h1>Allenamento</h1>
+        <button id="updBtn" class="icb" aria-label="Impostazioni"><svg class="ic"><use href="#i-gear"/></svg></button>
+      </header>
+
+      <div class="pSet">
+        <section class="cd ath">
+          <button id="athBtn"><span class="ava"><img id="athImg" class="hidden" alt=""><i id="athIni"></i></span>
+            <span class="athTxt"><b id="athName">Scegli l'atleta</b><small id="athProf"></small></span><svg class="ic"><use href="#i-next"/></svg></button>
+          <div class="mis">
+            <label><small>Tibia</small><span><input id="tibiaIn" type="number" inputmode="decimal" min="20" max="70" step="0.1" placeholder="–"><em>cm</em></span></label>
+            <label><small>Femore</small><span><input id="femIn" type="number" inputmode="decimal" min="20" max="70" step="0.1" placeholder="–"><em>cm</em></span></label>
+            <label><small>Peso</small><span><input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0" placeholder="–"><em>kg</em></span></label>
+          </div>
+        </section>
+
+        <section class="cd load">
+          <button id="barMinus" class="stp" aria-label="meno 2,5 kg"><svg class="ic"><use href="#i-min"/></svg></button>
+          <label><span><input id="barIn" type="number" inputmode="decimal" min="0" max="400" step="0.5" value="0"><em>kg</em></span><small>Bilanciere</small></label>
+          <button id="barPlus" class="stp" aria-label="più 2,5 kg"><svg class="ic"><use href="#i-plus"/></svg></button>
+        </section>
+
+        <section class="cd pars">
+          <div><small>Soglia</small><button id="thrMinus" aria-label="Soglia meno"><svg class="ic"><use href="#i-min"/></svg></button><b id="thrVal">90°</b><button id="thrPlus" aria-label="Soglia più"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+          <div><small>Vel. minima <em>m/s</em></small><button id="vminMinus" aria-label="Velocità meno"><svg class="ic"><use href="#i-min"/></svg></button><b id="vminVal">off</b><button id="vminPlus" aria-label="Velocità più"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+          <div><small>Recupero</small><button id="recMinus" aria-label="Recupero meno"><svg class="ic"><use href="#i-min"/></svg></button><b id="recVal">1:30</b><button id="recPlus" aria-label="Recupero più"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+        </section>
+
+        <section class="oggi">
+          <div class="secHd"><h2>Oggi <span id="trainInfo"></span></h2><button id="anaBtn" class="bt sm"><svg class="ic"><use href="#i-chart"/></svg>Analisi</button><button id="sendBtn" class="bt sm">Invia a MV<i class="bdg"></i></button></div>
+          <ul id="seriesList"></ul>
+        </section>
       </div>
 
-      <div class="card2 athCard">
-        <button id="athBtn"><img id="athImg" class="hidden" alt=""><span class="athTxt"><small>Atleta</small><span id="athName">Scegli</span></span><i class="chev">›</i></button>
-        <div id="athData" class="athData">
-          <label><small>Tibia</small><span><input id="tibiaIn" type="number" inputmode="numeric" min="20" max="70" step="1" value="40"><em>cm</em></span></label>
-          <label><small>Peso corporeo</small><span><input id="bodyIn" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="0" placeholder="–"><em>kg</em></span></label>
-        </div>
-        <div id="athProf" class="prof hidden"></div>
-        <div id="trainInfo" class="prof hidden"></div>
+      <div class="pLive">
+        <div class="lvHd"><b id="lvAth"></b><span id="lvKg"></span><span id="lvT">0:00</span></div>
+        <div class="lvRep"><b id="reps">0</b><small>ripetizioni</small></div>
+        <div class="lvVel"><small>Velocità media</small><span><b id="vel">--</b><em>m/s</em></span><i id="lvVmin"></i></div>
+        <div class="lvKp"><div><b id="pow">--</b><small>potenza W</small></div><div><b id="lvMax">--</b><small>vel. max</small></div><div><b id="lvMin">--</b><small>angolo min</small></div></div>
+        <canvas id="liveBars"></canvas>
       </div>
 
-      <div class="card2 barCard">
-        <small>Bilanciere</small>
-        <div class="barRow">
-          <button id="barMinus" aria-label="meno 2,5 kg">−</button>
-          <label class="barVal"><input id="barIn" type="number" inputmode="decimal" min="0" max="400" step="0.5" value="0"><em>kg</em></label>
-          <button id="barPlus" aria-label="più 2,5 kg">+</button>
-        </div>
-      </div>
-
-      <div class="params">
-        <div class="card2 par"><small>Soglia</small><b id="thrVal">90°</b><span class="stepper"><button id="thrMinus">−</button><button id="thrPlus">+</button></span></div>
-        <div class="card2 par"><small>Recupero</small><b id="recVal">90s</b><span class="stepper"><button id="recMinus">−</button><button id="recPlus">+</button></span></div>
-        <div class="card2 par"><small>Vel. minima m/s</small><b id="vminVal">off</b><span class="stepper"><button id="vminMinus">−</button><button id="vminPlus">+</button></span></div>
-      </div>
-
-      <button id="sessBtn">Start serie</button>
-
-      <div class="secHd"><h2>Serie di oggi</h2><span class="secBtns"><button id="sendBtn">Invia a MV</button><button id="anaBtn">Analisi</button></span></div>
-      <div id="sendMsg"></div>
-      <ul id="seriesList"></ul>
+      <footer class="pFt"><button id="sessBtn">Start serie</button></footer>
     </aside>
 
+    <!-- ===== Impostazioni ===== -->
+    <div id="setBox" class="sheet hidden">
+      <div class="shBox">
+        <header class="shHd"><h2>Impostazioni</h2><button id="setClose" class="icb" aria-label="Chiudi"><svg class="ic"><use href="#i-x"/></svg></button></header>
+        <h3>Suoni</h3>
+        <div class="grp">
+          <div class="row"><span>Beep</span><button id="beepBtn" class="sw" role="switch" aria-label="Beep"></button></div>
+          <div class="row"><span>Voce "Più veloce"</span><button id="voiceBtn" class="sw" role="switch" aria-label="Voce"></button></div>
+        </div>
+        <h3>Camera</h3>
+        <div class="grp">
+          <div class="row"><span>Posizione iPad<small id="setupMsg"></small></span><button id="setupBtn" class="bt sm">Controlla</button></div>
+          <div class="row"><span>Tibia e femore<small id="misTxt"></small></span><button id="misBtn" class="bt sm">Misura</button></div>
+          <div class="row"><span>Area di analisi<small>Il modello guarda solo dentro il riquadro</small></span><button id="roiEdit" class="bt sm hidden">Sposta</button><button id="roiBtn" class="sw" role="switch" aria-label="Area di analisi"></button></div>
+        </div>
+        <h3>MV Performance</h3>
+        <div class="grp"><div class="row"><span>Accesso<small id="mvMsg"></small></span><button id="mvBtn" class="bt sm">Accedi</button></div></div>
+        <h3>App</h3>
+        <div class="grp"><div class="row"><span id="updTxt"></span><button id="updNow" class="bt sm">Controlla</button></div></div>
+      </div>
+    </div>
+
+    <!-- ===== Scelta atleta ===== -->
     <div id="athOverlay" class="hidden">
       <div class="athHd">
         <h2 id="athTitle">Scegli l'atleta</h2>
-        <button id="athAdd">+ Atleta di prova</button>
-        <button id="athReload">Aggiorna rosa</button>
-        <button id="athClose">Chiudi</button>
+        <button id="athAdd" class="bt">Nuovo di prova</button>
+        <button id="athReload" class="bt">Aggiorna rosa</button>
+        <button id="athClose" class="icb" aria-label="Chiudi"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
-      <div id="mvLogin" class="hidden">
+      <div id="mvLogin" class="athForm hidden">
         <input id="mvUser" type="text" autocomplete="username" autocapitalize="none" placeholder="Utente MV">
         <input id="mvPass" type="password" autocomplete="current-password" placeholder="Password">
-        <button id="mvLoginBtn">Accedi</button>
+        <button id="mvLoginBtn" class="bt pri">Accedi</button>
       </div>
-      <div id="athNew" class="hidden">
+      <div id="athNew" class="athForm hidden">
         <input id="newCog" type="text" autocomplete="off" placeholder="Cognome">
         <input id="newNome" type="text" autocomplete="off" placeholder="Nome">
-        <button id="newSave">Crea in MV</button>
-        <button id="newCancel">Annulla</button>
+        <button id="newSave" class="bt pri">Crea in MV</button>
+        <button id="newCancel" class="bt">Annulla</button>
       </div>
       <p id="athMsg"></p>
+      <div id="athToday" class="hidden"><h3>Oggi</h3><div id="athTodayRow"></div></div>
       <div id="athGrid"></div>
     </div>
 
+    <!-- ===== Dettaglio serie ===== -->
     <div id="serOverlay" class="hidden">
       <div class="serBox">
-        <div class="serHd"><div><h2 id="serTitle"></h2><p id="serSub"></p></div><button id="serClose">Chiudi</button></div>
+        <div class="serHd"><div><h2 id="serTitle"></h2><p id="serSub"></p></div><button id="serClose" class="icb" aria-label="Chiudi"><svg class="ic"><use href="#i-x"/></svg></button></div>
         <table class="serTab"><thead><tr><th>Rep</th><th>Angolo min</th><th>Vel. media</th><th>Vel. max</th><th>Potenza W</th><th></th></tr></thead>
           <tbody id="serReps"></tbody></table>
         <p id="serLock" class="hidden">Serie già inviata a MV: non si modifica più.</p>
-        <div class="serBtns"><button id="serDel">Elimina serie</button><button id="serSend">Invia a MV</button></div>
+        <div class="serBtns"><button id="serDel" class="bt del">Elimina serie</button><button id="serSend" class="bt pri">Invia a MV</button></div>
       </div>
     </div>
 
+    <!-- ===== Analisi ===== -->
     <div id="anaOverlay" class="hidden">
       <div class="anaHd">
-        <img id="anaImg" class="hidden" alt="">
-        <h2 id="anaName"></h2>
-        <button id="anaBack">Atleti</button>
-        <button id="anaClose">Chiudi</button>
+        <button id="anaClose" class="icb" aria-label="Indietro"><svg class="ic"><use href="#i-back"/></svg></button>
+        <span class="ava"><img id="anaImg" class="hidden" alt=""><i id="anaIni"></i></span>
+        <div class="anaWho"><h2 id="anaName"></h2><small id="anaSub"></small></div>
+        <button id="anaBack" class="bt"><svg class="ic"><use href="#i-user"/></svg>Cambia atleta</button>
       </div>
       <div id="anaKpi" class="anaKpi"></div>
       <div class="anaGrid">
-        <section class="card"><h3>Carico e velocità</h3><div id="anaRm" class="rm"></div><div id="anaLv"></div></section>
-        <section class="card"><h3>Velocità media per serie</h3><div id="anaTrend"></div></section>
+        <section class="cd"><h3>Carico e velocità</h3><div id="anaRm" class="rm"></div><div id="anaLv"></div></section>
+        <section class="cd"><h3>Velocità media per serie</h3><div id="anaTr" class="rm"></div><div id="anaTrend"></div></section>
       </div>
-      <section class="card"><h3>Serie</h3>
+      <section class="cd"><h3>Serie</h3>
         <table class="anaTab"><thead><tr><th>Data</th><th>Carico kg</th><th>Rep</th><th>Vel. media</th><th>Potenza W</th></tr></thead>
         <tbody id="anaList"></tbody></table></section>
     </div>
 
+    <!-- ===== Inizio ===== -->
     <div id="modeScreen">
-      <h1>Squat Angle Trainer</h1>
-      <div class="modeBtns"><button id="modeTest">TEST<small>Valutazione del salto</small></button><button id="modeTrain">ALLENAMENTO<small>Squat, ripetizioni e velocità</small></button></div>
-      <div class="modeUpd"><span id="modeUpdTxt"></span><button id="modeUpdBtn">Controlla</button></div>
-    </div>
-
-    <div id="testScreen" class="hidden">
-      <div class="tsBox">
-        <div class="tsHd"><h1>TEST · Salto</h1><button id="testBack">Torna alla scelta</button></div>
-        <button id="tsAth" class="tsCard tsAth"><img id="tsAthImg" class="hidden" alt=""><span><small>Atleta</small><b id="tsAthName">Scegli</b></span><i>›</i></button>
-        <div class="tsRow">
-          <label class="tsCard"><small>Tibia</small><span><input id="tsTibia" type="number" inputmode="numeric" min="20" max="70" step="0.5" placeholder="–"><em>cm</em></span></label>
-          <label class="tsCard"><small>Arto trocantere–malleolo</small><span><input id="tsArto" type="number" inputmode="decimal" min="50" max="120" step="0.5" placeholder="–"><em>cm</em></span></label>
-        </div>
-        <div class="tsCard"><small>Tipo di salto</small><div class="seg" id="tsTipo"><button data-v="SJ120">SJ 120°</button><button data-v="SJ90">SJ 90°</button><button data-v="CMJ">CMJ</button></div></div>
-        <div class="tsCard" id="tsAngBox"><small>Angolo di partenza del ginocchio (180° = gamba tesa)</small><div class="tsStep"><button id="tsAngM">−</button><b id="tsAng">120°</b><button id="tsAngP">+</button></div></div>
-        <div class="tsCard"><small>Lato ripreso</small><div class="seg" id="tsLato"><button data-v="SX">SX</button><button data-v="DX">DX</button></div></div>
-        <div class="tsCard tsGuide"><small>Posizionamento</small>
-          <ul><li>iPad su treppiede, di lato e perpendicolare al giocatore, a circa 3 m</li>
-          <li>Camera all'altezza del bacino</li>
-          <li>Giocatore tutto nell'inquadratura, anche in volo</li>
-          <li>Buona luce: con poca luce la camera scende sotto i 60 fps</li></ul></div>
-        <button id="tsGo" disabled>Avanti</button>
-        <p id="tsMsg"></p>
+      <header class="hmHd"><h1>Squat Angle Trainer</h1><span id="hmMv" class="chip"></span></header>
+      <div class="hmGrid">
+        <button id="modeTrain" class="hm big"><span class="fig" id="figSquat"></span><span class="hmTx"><b>Allenamento</b><small id="hmTrain">Squat, ripetizioni e velocità</small></span></button>
+        <button id="modeTest" class="hm"><span class="fig" id="figJump"></span><span class="hmTx"><b>Test salto</b><small id="hmTest">SJ e CMJ con video</small></span></button>
+        <button id="modeAna" class="hm"><span class="fig" id="figAna"></span><span class="hmTx"><b>Analisi</b><small id="hmAna">Carico, velocità, massimale</small></span></button>
       </div>
+      <footer class="hmFt"><button id="hmSend" class="bt hidden"><svg class="ic"><use href="#i-up"/></svg><span></span></button><span id="modeUpdTxt"></span><button id="modeUpdBtn" class="bt sm">Controlla</button></footer>
     </div>
 
+    <!-- ===== TEST: preparazione ===== -->
+    <div id="testScreen" class="hidden">
+      <header class="tsHd"><button id="testBack" class="icb" aria-label="Inizio"><svg class="ic"><use href="#i-home"/></svg></button><h1>Test salto</h1><button id="tsProve" class="bt">Prove salvate</button></header>
+      <div class="tsBody">
+        <section class="tsFig"><div id="tsFigBox"></div>
+          <div class="tsStep" id="tsAngBox"><button id="tsAngM" class="stp" aria-label="meno 5 gradi"><svg class="ic"><use href="#i-min"/></svg></button><div><b id="tsAng">120°</b><small>partenza del ginocchio</small></div><button id="tsAngP" class="stp" aria-label="più 5 gradi"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+        </section>
+        <section class="tsOpt">
+          <div class="cd ath">
+            <button id="tsAth"><span class="ava"><img id="tsAthImg" class="hidden" alt=""><i id="tsAthIni"></i></span><span class="athTxt"><b id="tsAthName">Scegli l'atleta</b><small id="tsMis"></small></span><svg class="ic"><use href="#i-next"/></svg></button>
+            <div class="mis">
+              <label><small>Tibia</small><span><input id="tsTibia" type="number" inputmode="decimal" min="20" max="70" step="0.1" placeholder="–"><em>cm</em></span></label>
+              <label><small>Femore</small><span><input id="tsFem" type="number" inputmode="decimal" min="20" max="70" step="0.1" placeholder="–"><em>cm</em></span></label>
+              <label><small>Arto</small><span><input id="tsArto" type="number" inputmode="decimal" min="50" max="120" step="0.1" placeholder="–"><em>cm</em></span></label>
+            </div>
+          </div>
+          <div class="cd"><h3>Tipo di salto</h3><div class="seg" id="tsTipo"><button data-v="SJ120">SJ 120°</button><button data-v="SJ90">SJ 90°</button><button data-v="CMJ">CMJ</button></div></div>
+          <div class="cd"><h3>Lato verso l'iPad</h3><div class="seg" id="tsLato"><button data-v="SX">Sinistro</button><button data-v="DX">Destro</button></div></div>
+          <div class="cd tsGuide"><h3>Posizione</h3><p>iPad di lato, a circa 3 m, all'altezza del bacino. Atleta e pedane tutti dentro l'inquadratura, anche in volo. Buona luce.</p></div>
+        </section>
+      </div>
+      <footer class="tsFt"><p id="tsMsg"></p><button id="tsGo" class="cta" disabled>Avanti</button></footer>
+    </div>
+
+    <!-- ===== TEST: dal vivo ===== -->
     <div id="testLive" class="hidden">
-      <canvas id="tlCanvas"></canvas>
-      <div class="tlTop"><b id="tlAth"></b><span id="tlTipo"></span><span id="tlLevel">Livella…</span><span id="tlSaved"></span><button id="tlProve">Prove</button><span id="tlFps"></span><button id="tlEnd">Fine</button></div>
-      <div class="tlAng"><div><small>Ginocchio</small><b id="tlK">--</b></div><div><small>Anca</small><b id="tlH">--</b></div><div><small>Caviglia</small><b id="tlA">--</b></div><div><small>Tronco</small><b id="tlT">--</b></div></div>
+      <canvas id="tlCanvas" class="cam"></canvas>
+      <div class="shade"></div>
+      <canvas id="tlOvl" class="ovl"></canvas>
+      <div class="tlTop"><button id="tlEnd" class="icb" aria-label="Fine"><svg class="ic"><use href="#i-back"/></svg></button><div class="tlWho"><b id="tlAth"></b><small id="tlTipo"></small></div>
+        <span id="tlPed" class="chip hidden"></span><span id="tlLevel" class="chip">Livella…</span><span id="tlFps" class="chip ghost"></span><button id="tlProve" class="bt">Prove<i id="tlSaved"></i></button></div>
+      <div class="tlAng"><div class="k"><small>Ginocchio</small><b id="tlK">--</b></div><div><small>Anca</small><b id="tlH">--</b></div><div><small>Caviglia</small><b id="tlA">--</b></div><div><small>Tronco</small><b id="tlT">--</b></div></div>
       <div id="tlBig" class="hidden"></div>
-      <div class="tlBottom"><div id="tlBox" class="tlBox"><span id="tlTxt"></span></div><button id="tlRec" class="hidden">Registra</button><button id="tlDel" class="hidden">Scarta prova</button><button id="tlNew" class="hidden">Nuova prova</button></div>
+      <div class="tlBottom"><div id="tlBox" class="tlBox"><span id="tlTxt"></span><div id="tlScale"><i id="tlZone"></i><i id="tlMark"></i></div></div><button id="tlRec" class="cta rec hidden">Registra</button><button id="tlDel" class="bt del hidden">Scarta</button><button id="tlNew" class="cta hidden">Nuova prova</button></div>
     </div>
 
+    <!-- ===== TEST: prove e report ===== -->
     <div id="taOv" class="hidden">
-      <div class="taTop"><b id="taTitle"></b><button id="taPdf">PDF</button><button id="taExp">Esporta</button><button id="taClose">Chiudi</button></div>
+      <div class="taTop"><button id="taClose" class="icb" aria-label="Indietro"><svg class="ic"><use href="#i-back"/></svg></button><b id="taTitle"></b><button id="taExp" class="bt">Esporta</button><button id="taPdf" class="bt pri">PDF</button></div>
       <div class="taMain">
         <div id="taList"></div>
         <div class="taView">
@@ -185,7 +241,7 @@
             <div class="taCanWrap"><canvas id="taCanvas"></canvas><div id="taBusy" class="hidden"></div></div>
             <div id="ta3d"><div class="ta3dPh"><b>Gamba 3D</b><span>si apre con la prova</span></div></div>
           </div>
-          <div class="taCtl"><button id="taPrev" aria-label="Frame prima">◀</button><button id="taPlay">Play</button><button id="taNext" aria-label="Frame dopo">▶</button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
+          <div class="taCtl"><button id="taPrev" aria-label="Frame prima"><svg class="ic"><use href="#i-back"/></svg></button><button id="taPlay">Play</button><button id="taNext" aria-label="Frame dopo"><svg class="ic"><use href="#i-next"/></svg></button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
           <div id="taTime"></div>
           <div class="taCard taCharts">
             <div class="taSeg"><button data-c="taChart" class="on">Angoli</button><button data-c="taPush">Spinta</button><button data-c="taHip">Anca (trocantere)</button></div>
@@ -201,11 +257,8 @@
       </div>
     </div>
 
-    <div id="overlay">
-      <button id="startBtn" disabled>Caricamento modello…</button>
-      <p id="status"></p>
-    </div>
+    <div id="toast" class="hidden" role="status"><span></span><button></button></div>
   </main>
-  <script type="module" src="app.js?v=53.4"></script>
+  <script type="module" src="app.js?v=54"></script>
 </body>
 </html>
