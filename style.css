@@ -199,13 +199,13 @@ h1 { font-size: 20px; font-weight: 500; letter-spacing: -.01em; }
 .hmGrid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.55fr 1fr; grid-template-rows: 1fr 1fr; gap: 14px; margin: 14px 0; }
 .hm { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; text-align: left; border-radius: 34px; padding: 26px 28px; background: var(--s2); border: 1px solid var(--ln); transition: transform .14s; } .hm.big { grid-row: span 2; padding: 34px 36px; background: linear-gradient(165deg, #f0121f 0%, #c5030f 48%, #7d0209 100%); border: 0; }
 .hmTx { position: relative; } .hm b { display: block; font-size: 32px; font-weight: 400; letter-spacing: -.035em; line-height: 1.1; } .hm.big b { font-size: 54px; } .hm small { display: block; margin-top: 6px; font-size: 17px; color: var(--t2); } .hm.big small { font-size: 20px; color: rgba(255,255,255,.82); }
-.fig { position: absolute; inset: 0; pointer-events: none; } .fig svg { position: absolute; right: 5%; top: 5%; height: 78%; width: auto; max-width: 72%; } .hm:not(.big) .fig svg { right: 7%; top: 9%; height: 76%; max-width: 50%; }
+.fig { position: absolute; inset: 0; pointer-events: none; } .fig svg, .fig img { position: absolute; object-fit: contain; object-position: 100% 0; right: 5%; top: 5%; height: 78%; width: auto; max-width: 72%; } .hm:not(.big) .fig :is(svg, img) { right: 7%; top: 9%; height: 76%; max-width: 50%; }
 .hmFt { display: flex; align-items: center; justify-content: flex-end; gap: 14px; min-height: 48px; color: var(--t2); font-size: 15px; } #hmSend { margin-right: auto; }
 
 /* ---------- TEST: preparazione ---------- */
 .tsHd { display: flex; align-items: center; gap: 14px; } .tsHd h1 { flex: 1; font-size: 26px; font-weight: 400; letter-spacing: -.03em; }
 .tsBody { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1.12fr; gap: 14px; margin: 14px 0; }
-.tsFig { position: relative; min-height: 0; display: flex; flex-direction: column; border-radius: 30px; background: var(--s2); border: 1px solid var(--ln); overflow: hidden; } #tsFigBox { flex: 1; min-height: 200px; position: relative; } #tsFigBox svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tsFig { position: relative; min-height: 0; display: flex; flex-direction: column; border-radius: 30px; background: var(--s2); border: 1px solid var(--ln); overflow: hidden; } #tsFigBox { flex: 1; min-height: 200px; position: relative; } #tsFigBox svg, #tsFigBox canvas { position: absolute; inset: 0; width: 100%; height: 100%; } #tsFigBox canvas { -webkit-mask-image: linear-gradient(#000 93%, transparent); mask-image: linear-gradient(#000 93%, transparent); }
 .tsStep { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px 16px; text-align: center; } .tsStep b { display: block; font: 300 58px/1 var(--font); letter-spacing: -.05em; font-variant-numeric: tabular-nums; } .tsStep small { font-size: 15px; color: var(--t2); }
 .tsOpt { display: flex; flex-direction: column; gap: 10px; min-height: 0; } .tsOpt .cd:not(.ath) { padding: 14px 16px 16px; } .tsOpt h3 { margin-bottom: 10px; } .tsGuide p { font-size: 16px; line-height: 1.45; color: var(--t2); } .tsOpt .tsGuide h3 { margin-bottom: 4px; }
 .tsFt { display: flex; align-items: center; gap: 16px; flex: none; } #tsMsg { flex: 1; font-size: 17px; color: var(--t2); text-align: right; } #tsGo { min-width: 260px; }
@@ -283,9 +283,9 @@ main:has(#countdown:not(.hidden)) #toast.qui { bottom: calc(150px + var(--sb)); 
   #summary { position: fixed; z-index: 16; } #sumBars { display: none; } .sumBtns { flex-direction: row; } .sumBtns .bt { flex: 1; font-size: 16px; } .sumBox .quad b { font-size: 46px; }
   .pSet { overflow-y: auto; } .oggi { flex: none; } #seriesList { flex: none; overflow: visible; } #sessBtn { min-height: 60px; }
   .lvRep { flex: none; flex-direction: row; align-items: baseline; gap: 10px; padding: 8px 0 10px; } .lvRep b { font-size: 60px; } .lvVel b { font-size: 54px; } #liveBars { display: none; }
-  .hm { padding: 16px 18px; border-radius: 26px; } .hm.big { padding: 20px 22px; } .hm b { font-size: 22px; } .hm.big b { font-size: 36px; } .hm small { font-size: 14px; } .hm.big small { font-size: 16px; } .hm .fig svg { height: 58%; } .hm:not(.big) .fig svg { top: 6%; height: 46%; }
+  .hm { padding: 16px 18px; border-radius: 26px; } .hm.big { padding: 20px 22px; } .hm b { font-size: 22px; } .hm.big b { font-size: 36px; } .hm small { font-size: 14px; } .hm.big small { font-size: 16px; } .hm .fig :is(svg, img) { height: 58%; } .hm:not(.big) .fig :is(svg, img) { top: 6%; height: 46%; }
 }
-@media (max-height: 500px) { .hm small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hm .fig svg { height: 82%; } .hm:not(.big) .fig svg { top: 10%; height: 80%; max-width: 32%; } .lvKp { display: none; } }
+@media (max-height: 500px) { .hm small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hm .fig :is(svg, img) { height: 82%; } .hm:not(.big) .fig :is(svg, img) { top: 10%; height: 80%; max-width: 32%; } .lvKp { display: none; } }
 @media (max-width: 700px) { /* telefono dritto: camera sopra, pannello sotto */
   #toast.qui { left: 50%; max-width: calc(100% - 28px); }
   #stage { flex-direction: column; } #camWrap { flex: none; height: 44%; } #sidePanel { width: 100%; height: auto; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--ln); padding-top: 12px; }

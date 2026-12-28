@@ -2,7 +2,7 @@
 // - vendor/ e models/ (modello, wasm, caratteri: non cambiano tra le versioni): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio cambiare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js). Numerazione: 54.1, 54.2… per piccole modifiche, intero nuovo per cambiamenti importanti.
-const VERSION = "v54.11";
+const VERSION = "v54.12";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -11,12 +11,16 @@ const PRECACHE = [
   `./app.js?${VERSION.replace("v", "v=")}`,
   `./pedane.js?${VERSION.replace("v", "v=")}`,
   `./piede.js?${VERSION.replace("v", "v=")}`,
+  `./omino3d.js?${VERSION.replace("v", "v=")}`,
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",
+  "./icons/omino-squat.webp",
+  "./icons/omino-salto.webp",
   "./vendor/fonts/geist-latin.woff2",
   "./vendor/fonts/geist-latin-ext.woff2",
+  "./vendor/three/three.min.js",
   "./vendor/mediapipe/vision_bundle.mjs",
   "./vendor/mediapipe/wasm/vision_wasm_internal.js",
   "./vendor/mediapipe/wasm/vision_wasm_internal.wasm",
