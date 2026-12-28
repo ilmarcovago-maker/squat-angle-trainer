@@ -2948,7 +2948,7 @@ async function taPdf() {
     ["Scala", `Centimetri dalla tibia dell'atleta${p.misura === "pedane" ? ", misurata con le pedane VALD" : ""}. Frame non affidabili scartati e stimati.`],
     ["Spinta", "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana."],
     ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
-    ["Gamba 3D", "Profondità stimata dal modello con una sola camera; piede = segmento malleolo → punta, appoggiato al suolo quando la punta è a terra."],
+    ["Gamba 3D", "Profondità stimata con una sola camera. Piede = malleolo → punta, appoggiato quando la punta tocca il suolo."],
   ];
   note.forEach(([h, s], k) => { const w = (PW - 2 * M - 40) / 3, x = M + (k % 3) * (w + 20), yy = y2 + Math.floor(k / 3) * 128;
     softc(g2, x, yy, w, 114, 14); caps(g2, h, x + 20, yy + 30, 12, RED);
