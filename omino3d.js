@@ -3,7 +3,7 @@
 // La figura guarda verso +z, y in alto, metri; x > 0 = sinistra dell'atleta. three.js 0.147 (MIT) in vendor/three.
 import "./vendor/three/three.min.js";
 const THREE = globalThis.THREE;
-export const { Omino, ingombro, misura, COL, PIEDE0, GAMBA } = (() => {
+export const { T, Omino, ingombro, misura, COL, PIEDE0, GAMBA } = (() => {
   const T = THREE, V = T.Vector3, PI = Math.PI, H = PI / 2, v3 = (a) => new V(a[0], a[1], a[2]), rad = (d) => d * PI / 180, deg = (r) => r * 180 / PI, lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
   /* ---------- scheletro a riposo (lato destro, x > 0) ---------- */
   const DA = v3([.574, -.819, 0]), S0 = v3([.185, 1.45, 0]), L1 = .315, L2 = .255, LG = .085, E0 = S0.clone().addScaledVector(DA, L1), W0 = E0.clone().addScaledVector(DA, L2), G0 = W0.clone().addScaledVector(DA, LG);
@@ -330,7 +330,7 @@ gl_FragColor=vec4(c,a);}`;
     }
     update(R, pari) {
       for (const i of [0, 1]) { const S = this.S[i]; if (i && pari) { const A = this.S[0]; S.pos.array.set(A.pos.array); S.nor.array.set(A.nor.array); S.h.array.set(A.h.array); S.pos.needsUpdate = S.nor.needsUpdate = S.h.needsUpdate = true; continue; } const E = side(R, i), P = S.pos.array, N = S.nor.array; for (const h of HULL) hullSurf(h, E, P, N); for (const m of MUS) { if (m.deep && !m.on) continue; m.L = control(m, E); surface(m, m.L, P, N); if (m.f && !this.nf) this._fine(m, i, S); } S.pos.needsUpdate = S.nor.needsUpdate = true;
-        if (this.mb) { for (const q of this.hl) { const e = clamp((this.mb[q.m.id] || [0, 0])[i], 0, 1) * (q.s >= 1 ? 1 : .8), w = .1 + .9 * e, H4 = S.h.array, C0 = [.19, .22, .272], c = q.c.map((v, j) => lerp(C0[j], v, w)); for (let k = q.m.o * 4, z = k + q.m.n * 4; k < z; k += 4) { H4[k] = c[0]; H4[k + 1] = c[1]; H4[k + 2] = c[2]; H4[k + 3] = .75 + .25 * e; } } } else for (const q of this.hl) { const r = q.r[i], w = r[1] - r[0], c = w > .035 ? clamp((r[1] - q.m.L / q.m.L0) / w, 0, 1) : .8, a = q.s >= 1 ? lerp(.6, 1, c) : -lerp(.4, .7, c), H4 = S.h.array; for (let k = q.m.o * 4 + 3, e = k + q.m.n * 4; k < e; k += 4) H4[k] = a; } if (this.hl.length) S.h.needsUpdate = true; if (this.fz && !this.nf) { S.fp.needsUpdate = S.fn.needsUpdate = S.fa.needsUpdate = true; } }
+        if (this.mb) { for (const q of this.hl) { const e = clamp((this.mb[q.m.id] || [0, 0])[i], 0, 1) * (q.s >= 1 ? 1 : .8), w = .1 + .9 * e, H4 = S.h.array, C0 = [.19, .22, .272], c = q.c.map((v, j) => lerp(C0[j], v, w)); for (let k = q.m.o * 4, z = k + q.m.n * 4; k < z; k += 4) { H4[k] = c[0]; H4[k + 1] = c[1]; H4[k + 2] = c[2]; H4[k + 3] = .75 + .25 * e; } } } else for (const q of this.hl) { const at = this.att && this.att[q.m.id]; if (at) { const e = clamp(at[i], 0, 1), H4 = S.h.array, C0 = [.19, .22, .272], c = q.c.map((v, j) => lerp(C0[j], v, .1 + .9 * e)); for (let k = q.m.o * 4, z = k + q.m.n * 4; k < z; k += 4) { H4[k] = c[0]; H4[k + 1] = c[1]; H4[k + 2] = c[2]; H4[k + 3] = .75 + .25 * e; } continue; } const r = q.r[i], w = r[1] - r[0], c = w > .035 ? clamp((r[1] - q.m.L / q.m.L0) / w, 0, 1) : .8, a = q.s >= 1 ? lerp(.6, 1, c) : -lerp(.4, .7, c), H4 = S.h.array; for (let k = q.m.o * 4 + 3, e = k + q.m.n * 4; k < e; k += 4) H4[k] = a; } if (this.hl.length) S.h.needsUpdate = true; if (this.fz && !this.nf) { S.fp.needsUpdate = S.fn.needsUpdate = S.fa.needsUpdate = true; } }
     }
   }
 
@@ -342,7 +342,7 @@ gl_FragColor=vec4(c,a);}`;
   /* a riposo lo scheletro non e' perfettamente dritto: questi scarti riportano gli angoli a quelli misurati tra i centri delle articolazioni */
   const T0 = deg(Math.atan2(KN.z - HJ.z, HJ.y - KN.y)), S1 = deg(Math.atan2(AN.z - KN.z, KN.y - AN.y));
   const TOE0 = v3([.133, .003, .158]);
-  /* o (gradi): tr tronco in avanti, L e R = gamba x>0 (sinistra) e x<0 (destra) { cos coscia in avanti dalla verticale, gin ginocchio 180 = teso, pie punta in giu' }, br [omero dalla verticale, gomito] o null = mani sui fianchi,
+  /* o (gradi): tr tronco in avanti, L e R = gamba x>0 (sinistra) e x<0 (destra) { cos coscia in avanti dalla verticale, gin ginocchio 180 = teso, pie punta in giu', polp = quanto lavora il polpaccio, 0-1 }, br [omero dalla verticale, gomito] o null = mani sui fianchi (mani = altra presa),
      su altezza della punta dal suolo, z avanzamento (metri della figura), rif 'L' | 'R' gamba che poggia. Piede a terra = dita piatte */
   function posa(o) {
     const s = clamp(o.tr * .3, -6, 16), q = (a, y, z) => [y * Math.cos(rad(a)) - z * Math.sin(rad(a)), z * Math.cos(rad(a)) + y * Math.sin(rad(a))];
@@ -351,7 +351,7 @@ gl_FragColor=vec4(c,a);}`;
     const gamba = (g) => { const tib = g.cos - (180 - g.gin); return [g.cos + r - T0, 1.5, 180 - g.gin + S1 - T0, g.pie + tib - S1, 0]; };
     const aria = ss(0, .04, o.su), dita = (g) => g.pie > 0 ? -Math.min(g.pie, 60) * (1 - aria) : 0;
     const p = { p: [1, 0], r, s, hd: clamp(-o.tr * .55, -28, 10), lr: gamba(o.L), ll: gamba(o.R), tar: dita(o.L), tal: dita(o.R) }; // nel motore "r" e' il lato x > 0
-    if (o.br) p.a = braccio(o.br[0] + o.tr, o.br[1]); else Object.assign(p, HAND);
+    if (o.br) p.a = braccio(o.br[0] + o.tr, o.br[1]); else Object.assign(p, o.mani || HAND);
     const J = solve(p).J, A = J[o.rif === 'R' ? 1 : 0], B = J[o.rif === 'R' ? 0 : 1], min = (j) => Math.min(j.heel.y, j.ball.y, j.toe.y), punta = Math.min(A.toe.y, A.ball.y);
     let y = o.su - punta; y += Math.max(0, -(min(A) + y)); // punta all'altezza misurata, tallone mai sotto il suolo
     p.p = [1 + y, o.z - A.toe.z];
@@ -378,6 +378,20 @@ gl_FragColor=vec4(c,a);}`;
       const gr = this.griglia = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(P, 3)), new T.LineBasicMaterial({ color: 0xaab4cc, transparent: true, opacity: .1, depthWrite: false })); gr.renderOrder = -5;
       this.scene.add(luce, gr, ...this.ombre);
     }
+    /* punto della scena (metri) sullo schermo, 0-1, con l'ultima vista disegnata */
+    punto(a) { const w = v3(a).project(this.cam); return [(w.x + 1) / 2, (1 - w.y) / 2]; }
+    /* pedane (e box, in cm) sotto la figura, per la preparazione del test; null = niente. Il suolo scende, i piedi restano a quota 0 */
+    attrezzi(box) {
+      const k = box === null ? '' : 'p' + (box || 0); if ((this.ak || '') === k) return; this.ak = k;
+      if (this.at) { this.scene.remove(this.at); this.at.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach(q => q.dispose()); }); this.at = null; }
+      const y0 = this.y0 = !k ? 0 : box ? -box / 100 : -.055; this.griglia.position.y = y0; this.luce.position.y = y0 - .003; if (!k) return;
+      const g = this.at = new T.Group(), blocco = (w, h, l, x, y, z, c) => { // facce piatte: sopra chiara, fianchi scuri, spigoli sottili
+        const G = new T.BoxGeometry(w, h, l), m = new T.Mesh(G, c.map(q => new T.MeshBasicMaterial({ color: q, toneMapped: false }))); m.position.set(x, y + h / 2, z); m.renderOrder = -4.5; g.add(m);
+        const e = new T.LineSegments(new T.EdgesGeometry(G), new T.LineBasicMaterial({ color: 0x8a93a8, transparent: true, opacity: .55, toneMapped: false })); e.position.copy(m.position); e.renderOrder = -4.4; g.add(e); };
+      const P = [0x262a33, 0x262a33, 0x3b414d, 0x14161b, 0x2d323c, 0x2d323c], z = box ? .36 : -.012; for (const s of [-1, 1]) blocco(.3, .055, .485, s * .212, y0, z, P);
+      if (box) blocco(.62, box / 100, .4, 0, y0, -.165, [0x2b2f39, 0x2b2f39, 0x474e5c, 0x14161b, 0x343a46, 0x343a46]);
+      this.scene.add(g);
+    }
     /* muscoli accesi: { gruppo: 1 principale | .5 di supporto }; lato 'L' | 'R' = solo quella gamba, '' = tutte e due */
     muscoli(M, lato) {
       const k = JSON.stringify([M, lato]); if (this.mk === k) return; this.mk = k; const map = {}, sd = lato === 'R' ? 1 : lato === 'L' ? 0 : -1;
@@ -390,6 +404,7 @@ gl_FragColor=vec4(c,a);}`;
       if (this.persa) return null;
       if (this.cv.width !== W || this.cv.height !== H2) this.r.setSize(W, H2, false);
       const p = posa(o), s = solve(p); for (let i = 0; i < NB; i++) this.bones[i].matrixWorld.copy(OUT[i]); this.skel.update();
+      const pl = [o.L.polp || 0, o.R.polp || 0]; this.fl.att = { gas_m: pl, gas_l: pl, sol: pl }; // il lato 0 del motore e' x > 0 = sinistra
       this.fl.update(s, o.L === o.R);
       s.J.forEach((j, i) => { const x = i ? -1 : 1, b = this.ombre[i], su = Math.max(0, Math.min(j.ball.y, j.heel.y)), k = 1 + su * 1.2; b.position.x = x * (j.heel.x + j.toe.x) / 2; b.position.z = (j.heel.z + j.toe.z) / 2; b.scale.set(.2 * k, .4 * k, 1); b.material.uniforms.uA.value = .75 / (1 + su * 5); });
       this.griglia.position.z = this.luce.position.z = ing.z;
@@ -397,12 +412,12 @@ gl_FragColor=vec4(c,a);}`;
       c.position.set(Math.sin(vista.az) * ce * d, ing.y + Math.sin(vista.el) * d, ing.z + Math.cos(vista.az) * ce * d); c.lookAt(0, ing.y, ing.z); c.updateMatrixWorld(true);
       this.r.render(this.scene, c);
       const i = o.rif === 'R' ? 1 : 0, su = (q) => { const w = q.clone(); if (i) w.x *= -1; w.project(c); return [(w.x + 1) / 2, (1 - w.y) / 2]; }, j = s.J[i];
-      return { anca: su(j.H), gin: su(j.K), cav: su(j.A), punta: su(j.toe) };
+      this.sol = s; return { anca: su(j.H), gin: su(j.K), cav: su(j.A), punta: su(j.toe) };
     }
   }
   /* ingombro di una posa: testa, piede piu' basso, avanti e dietro */
   const ingombro = (o) => { const s = solve(posa(o)), t = v3([0, 1.8, 0]).applyMatrix4(s.head), z = [t.z, ...s.J.flatMap(j => [j.K.z, j.heel.z, j.toe.z, j.E.z])]; return { alto: t.y, z0: Math.min(...z), z1: Math.max(...z) }; };
   /* angoli della figura misurati tra i centri delle articolazioni: servono alle prove */
   const misura = (o) => { const s = solve(posa(o)), j = s.J[o.rif === 'R' ? 1 : 0], a = (u, v) => deg(Math.atan2(u.z, u.y) - Math.atan2(v.z, v.y)), d = (p, q) => p.clone().sub(q), td = d(j.H, j.K), sd = d(j.A, j.K), tr = d(j.S, j.H); let g = Math.abs(a(td, sd)); if (g > 180) g = 360 - g; return { gin: g, cos: -deg(Math.atan2(td.z, td.y)), tr: deg(Math.atan2(tr.z, tr.y)), punta: Math.min(j.toe.y, j.ball.y), tallone: j.heel.y, z: j.toe.z, omero: deg(Math.atan2(j.E.z - j.S.z, j.S.y - j.E.y)), gomito: deg(j.ud.angleTo(j.fd)) }; };
-  return { Omino, ingombro, misura, COL, PIEDE0: deg(Math.atan2(AN.y - TOE0.y, TOE0.z - AN.z)), GAMBA: LT + LS };
+  return { T, Omino, ingombro, misura, COL, PIEDE0: deg(Math.atan2(AN.y - TOE0.y, TOE0.z - AN.z)), GAMBA: LT + LS };
 })();

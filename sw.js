@@ -16,6 +16,8 @@ const PRECACHE = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",
+  "./icons/omino-squat.webp",
+  "./icons/omino-salto.webp",
   "./vendor/fonts/geist-latin.woff2",
   "./vendor/fonts/geist-latin-ext.woff2",
   "./vendor/three/three.min.js",
