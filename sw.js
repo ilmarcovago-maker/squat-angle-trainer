@@ -1,8 +1,8 @@
 // Service worker SQUAT ANGLE TRAINER
-// - vendor/ e models/ (pesanti, versionati): cache-first
+// - vendor/ e models/ (modello, wasm, caratteri: non cambiano tra le versioni): cache-first
 // - tutto il resto: network-first, cache come fallback offline
 // Ad ogni rilascio cambiare VERSION (insieme a ?v= e meta app-build in index.html e BUILD in app.js). Numerazione: 54.1, 54.2… per piccole modifiche, intero nuovo per cambiamenti importanti.
-const VERSION = "v54";
+const VERSION = "v54.1";
 const CACHE = `sat-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -14,6 +14,8 @@ const PRECACHE = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",
+  "./vendor/fonts/geist-latin.woff2",
+  "./vendor/fonts/geist-latin-ext.woff2",
   "./vendor/mediapipe/vision_bundle.mjs",
   "./vendor/mediapipe/wasm/vision_wasm_internal.js",
   "./vendor/mediapipe/wasm/vision_wasm_internal.wasm",

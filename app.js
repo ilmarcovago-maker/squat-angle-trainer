@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54";
+const BUILD = "54.1";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -42,6 +42,8 @@ function fitIns() {
 }
 for (const ev of ["input", "change", "focusout"]) document.addEventListener(ev, e => { if (FIT.includes(e.target)) setTimeout(fitIns); });
 addEventListener("resize", fitIns);
+const FONT = "Geist, -apple-system, system-ui, sans-serif"; // lo stesso della pagina, per i disegni su canvas e il PDF
+document.fonts?.ready.then(fitIns); // i campi si misurano di nuovo quando il carattere è pronto
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const isToday = ts => new Date(ts).toDateString() === new Date().toDateString();
 
@@ -292,6 +294,7 @@ class View {
     this.place();
   }
   setFull(on) { if (this.full !== on) { this.full = on; this.fit(); } }
+  get u() { return clamp(Math.sqrt(this.w * this.h) / 880, 0.7, 1.3); } // spessore dei disegni in base alla grandezza della vista
   pt(p) { return [p.x * this.cam.width * this.k + this.ox, p.y * this.cam.height * this.k + this.oy]; }      // 0-1 → schermo
   px(u, v) { return [u * this.k + this.ox, v * this.k + this.oy]; }                                            // px del video → schermo
   clear() { this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.ctx.clearRect(0, 0, this.w, this.h); return this.ctx; }
@@ -354,18 +357,19 @@ function fmt(a) { return a == null ? "--" : `${Math.round(a)}°`; }
 const FOOT = { SX: [29, 31], DX: [30, 32] }; // tallone, punta
 const C_THIGH = "#0a84ff", C_SHANK = "#64d2ff", C_KNEE = "#ffd60a", C_OK = "#30d158", C_FOOT = "#e9e9ee"; // stessi colori della gamba 3D
 
-// Linee con bordo scuro sotto: si leggono su muro chiaro, legno e pantaloni neri
+// Linee sottili con un filo di bordo scuro: si leggono su muro chiaro, legno e pantaloni neri
 function strokeLine(g, pts, col, w) {
   const path = () => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); };
   g.lineCap = g.lineJoin = "round";
-  path(); g.strokeStyle = "rgba(0,0,0,.45)"; g.lineWidth = w + 5; g.stroke();
+  path(); g.strokeStyle = "rgba(0,0,0,.4)"; g.lineWidth = w + Math.max(2, w * 0.7); g.stroke();
   path(); g.strokeStyle = col; g.lineWidth = w; g.stroke();
 }
 function joint(g, p, r, col) {
-  g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill(); g.lineWidth = r * 0.5; g.strokeStyle = col; g.stroke();
+  g.beginPath(); g.arc(p[0], p[1], r * 1.45, 0, 2 * Math.PI); g.fillStyle = "rgba(0,0,0,.4)"; g.fill();
+  g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill(); g.lineWidth = r * 0.4; g.strokeStyle = col; g.stroke();
 }
 function drawLeg(lm, idx, s, angle) {
-  const g = camView.ctx, u = clamp(camView.h / 820, 0.6, 1.5);
+  const g = camView.ctx, u = camView.u;
   const [H, K, A] = idx.map(i => camView.pt(lm[i])), hit = angle != null && angle <= threshold; // sotto la soglia la gamba diventa verde
   g.save();
   // arco dell'angolo al ginocchio (lato interno)
@@ -374,32 +378,32 @@ function drawLeg(lm, idx, s, angle) {
     let d = a2 - a1;
     while (d > Math.PI) d -= 2 * Math.PI;
     while (d < -Math.PI) d += 2 * Math.PI;
-    const r = 58 * u;
-    g.beginPath(); g.moveTo(K[0], K[1]); g.arc(K[0], K[1], r, a1, a1 + d, d < 0); g.closePath();
-    g.fillStyle = hit ? "rgba(48,209,88,.34)" : "rgba(255,214,10,.26)"; g.fill();
-    g.beginPath(); g.arc(K[0], K[1], r, a1, a1 + d, d < 0); g.lineWidth = 4 * u; g.lineCap = "round"; g.strokeStyle = hit ? C_OK : C_KNEE; g.stroke();
+    const r = 46 * u, arco = () => { g.beginPath(); g.arc(K[0], K[1], r, a1, a1 + d, d < 0); };
+    arco(); g.lineTo(K[0], K[1]); g.fillStyle = hit ? "rgba(48,209,88,.24)" : "rgba(255,214,10,.13)"; g.fill();
+    g.lineCap = "round"; arco(); g.lineWidth = 4 * u; g.strokeStyle = "rgba(0,0,0,.35)"; g.stroke();
+    arco(); g.lineWidth = 2 * u; g.strokeStyle = hit ? C_OK : C_KNEE; g.stroke();
   }
   if (FOOT[s].every(i => (lm[i].visibility ?? 0) >= MIN_VIS)) {
     const [He, Ft] = FOOT[s].map(i => camView.pt(lm[i]));
-    strokeLine(g, [A, He, Ft, A], hit ? C_OK : C_FOOT, 4 * u);
+    strokeLine(g, [A, He, Ft, A], hit ? C_OK : C_FOOT, 1.8 * u);
   }
-  strokeLine(g, [K, A], hit ? C_OK : C_SHANK, 8 * u);
-  strokeLine(g, [H, K], hit ? C_OK : C_THIGH, 8 * u);
-  joint(g, H, 7 * u, hit ? C_OK : C_THIGH); joint(g, A, 7 * u, hit ? C_OK : C_SHANK); joint(g, K, 9 * u, hit ? C_OK : C_KNEE);
+  strokeLine(g, [K, A], hit ? C_OK : C_SHANK, 3.4 * u);
+  strokeLine(g, [H, K], hit ? C_OK : C_THIGH, 3.4 * u);
+  joint(g, H, 4.2 * u, hit ? C_OK : C_THIGH); joint(g, A, 4.2 * u, hit ? C_OK : C_SHANK); joint(g, K, 5.4 * u, hit ? C_OK : C_KNEE);
   g.restore();
 }
 // Barra della profondità a sinistra: 180° in alto, tacca sulla soglia, pallino = angolo di adesso
 function drawGauge(angle) {
   const g = camView.ctx, h = camView.h, lo = Math.min(60, threshold - 20), x = 36;
   const top = $("hud").offsetTop + $("hud").offsetHeight + 34, bot = Math.min(h - 40, top + 560); if (bot - top < 120) return;
-  const Y = a => top + (bot - top) * clamp((180 - a) / (180 - lo), 0, 1), hit = angle != null && angle <= threshold, W = 12;
+  const Y = a => top + (bot - top) * clamp((180 - a) / (180 - lo), 0, 1), hit = angle != null && angle <= threshold, W = 4;
   const bar = (y0, y1, col) => { g.beginPath(); g.moveTo(x, y0); g.lineTo(x, Math.max(y0 + 0.1, y1)); g.strokeStyle = col; g.stroke(); };
-  g.save(); g.lineCap = "round"; g.lineWidth = W + 5; bar(top, bot, "rgba(0,0,0,.38)");
+  g.save(); g.lineCap = "round"; g.lineWidth = W + 3; bar(top, bot, "rgba(0,0,0,.35)");
   g.lineWidth = W; bar(top, bot, "rgba(255,255,255,.24)");
   if (angle != null) bar(top, Y(angle), hit ? C_OK : C_KNEE);
-  const yt = Y(threshold); g.lineWidth = 4; g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(x - 14, yt); g.lineTo(x + 22, yt); g.stroke();
-  g.font = '700 19px ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif'; g.textBaseline = "middle"; g.fillStyle = "#fff"; g.shadowColor = "rgba(0,0,0,.8)"; g.shadowBlur = 8; g.fillText(`${threshold}°`, x + 32, yt + 1); g.shadowBlur = 0;
-  if (angle != null) joint(g, [x, Y(angle)], 12, hit ? C_OK : C_KNEE);
+  const yt = Y(threshold); g.lineWidth = 2; g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(x - 10, yt); g.lineTo(x + 20, yt); g.stroke();
+  g.font = `400 18px ${FONT}`; g.textBaseline = "middle"; g.fillStyle = "#fff"; g.shadowColor = "rgba(0,0,0,.8)"; g.shadowBlur = 8; g.fillText(`${threshold}°`, x + 32, yt + 1); g.shadowBlur = 0;
+  if (angle != null) joint(g, [x, Y(angle)], 7, hit ? C_OK : C_KNEE);
   g.restore();
 }
 
@@ -901,7 +905,7 @@ function drawBars(cv, vels) {
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
   const n = Math.max(vels.length, 6), top = 32, bot = 28, px = 12, h = H - top - bot;
   const vmax = Math.max(0.4, vminTarget * 1.25, ...vels.filter(v => v != null));
-  const bw = (W - 2 * px) / n, y = v => top + h - (v / vmax) * h, w = Math.min(bw * 0.62, 54), F = "ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif";
+  const bw = (W - 2 * px) / n, y = v => top + h - (v / vmax) * h, w = Math.min(bw * 0.62, 54);
   c.textAlign = "center";
   if (vminTarget) { // linea della velocità minima
     c.strokeStyle = "rgba(255,255,255,.4)"; c.setLineDash([3, 6]); c.lineCap = "round"; c.lineWidth = 1.5;
@@ -911,9 +915,9 @@ function drawBars(cv, vels) {
     const x = px + k * bw + (bw - w) / 2, yy = v == null ? top + h - 4 : y(v), r = Math.min(9, w / 3, top + h - yy);
     c.fillStyle = velColor(v); c.globalAlpha = v == null ? 0.25 : 1;
     c.beginPath(); c.roundRect ? c.roundRect(x, yy, w, top + h - yy, [r, r, 3, 3]) : c.rect(x, yy, w, top + h - yy); c.fill();
-    c.globalAlpha = 1; c.font = `700 ${bw < 40 ? 12 : 15}px ${F}`; c.fillStyle = "#f5f5f7";
+    c.globalAlpha = 1; c.font = `400 ${bw < 40 ? 12 : 15}px ${FONT}`; c.fillStyle = "#f5f5f7";
     if (v != null) c.fillText(num(v), x + w / 2, yy - 8);
-    c.font = `500 13px ${F}`; c.fillStyle = "#8b8d96"; c.fillText(String(k + 1), x + w / 2, H - 9);
+    c.font = `400 13px ${FONT}`; c.fillStyle = "#8b8d96"; c.fillText(String(k + 1), x + w / 2, H - 9);
   });
 }
 const liveBars = document.getElementById("liveBars");
@@ -1544,7 +1548,7 @@ function misChip() { // etichetta in alto sulla camera
 function misDraw(v) { // contorno delle pedane: azzurro mentre misura, verde per un attimo quando ha finito
   if (!mis.out) return;
   const t = performance.now() - mis.show; if (!mis.on && (!mis.show || t > 2500)) return;
-  const g = v.ctx, s = v.cam.width / mis.W; g.save(); g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = mis.on ? C_SHANK : C_OK; g.globalAlpha = mis.on ? 0.85 : Math.min(1, (2500 - t) / 500);
+  const g = v.ctx, s = v.cam.width / mis.W; g.save(); g.lineJoin = "round"; g.lineWidth = 2; g.strokeStyle = mis.on ? C_SHANK : C_OK; g.globalAlpha = mis.on ? 0.85 : Math.min(1, (2500 - t) / 500);
   for (const c of mis.out) { if (!c) continue; g.beginPath(); for (let i = 0; i < 8; i += 2) { const p = v.px(c[i] * s, c[i + 1] * s); i ? g.lineTo(...p) : g.moveTo(...p); } g.closePath(); g.stroke(); }
   g.restore();
 }
@@ -1755,32 +1759,32 @@ function posa(K, { su = 0, punta = 0, braccia = "fianchi" } = {}) {
 const pt2 = a => a.map(v => v.toFixed(1)).join(" "), linea = (P, c, w) => `<path d="M${P.map(pt2).join("L")}" stroke="${c}" stroke-width="${w}"/>`;
 function arcoGin(p, K, r, c, w) { // arco dell'angolo, sul lato interno del ginocchio
   const a1 = Math.atan2(p.an[1] - p.kn[1], p.an[0] - p.kn[0]), a2 = a1 + K * Math.PI / 180, at = a => [p.kn[0] + r * Math.cos(a), p.kn[1] + r * Math.sin(a)];
-  return `<path d="M${pt2(p.kn)}L${pt2(at(a1))}A${r} ${r} 0 0 1 ${pt2(at(a2))}Z" fill="${c}" fill-opacity=".25" stroke="none"/><path d="M${pt2(at(a1))}A${r} ${r} 0 0 1 ${pt2(at(a2))}" stroke="${c}" stroke-width="${w}"/>`;
+  return `<path d="M${pt2(p.kn)}L${pt2(at(a1))}A${r} ${r} 0 0 1 ${pt2(at(a2))}Z" fill="${c}" fill-opacity=".13" stroke="none"/><path d="M${pt2(at(a1))}A${r} ${r} 0 0 1 ${pt2(at(a2))}" stroke="${c}" stroke-width="${w}"/>`;
 }
-function atletaSvg(p, { corpo = "#fff", coscia = C_THIGH, tibia = C_SHANK, K = null, arco = C_KNEE, w = 7 } = {}) {
-  const j = (q, c) => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${w * 0.62}" fill="#fff" stroke="${c}" stroke-width="${w * 0.36}"/>`;
-  return `<g opacity=".5">${linea(p.arm, corpo, w * 0.6)}</g>` + linea([p.hip, p.sh], corpo, w) + `<circle cx="${p.hd[0].toFixed(1)}" cy="${p.hd[1].toFixed(1)}" r="8.6" fill="${corpo}" stroke="none"/>`
-    + (K ? arcoGin(p, K, 19, arco, 3) : "") + linea([p.an, p.he, p.toe, p.an], corpo, w * 0.6) + linea([p.kn, p.an], tibia, w) + linea([p.hip, p.kn], coscia, w) + j(p.hip, coscia) + j(p.an, tibia) + j(p.kn, arco);
+function atletaSvg(p, { corpo = "#fff", coscia = C_THIGH, tibia = C_SHANK, K = null, arco = C_KNEE, w = 2.8 } = {}) {
+  const j = (q, c) => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${w}" fill="#fff" stroke="${c}" stroke-width="${w * 0.42}"/>`;
+  return `<g opacity=".55">${linea(p.arm, corpo, w * 0.7)}</g>` + linea([p.hip, p.sh], corpo, w) + `<circle cx="${p.hd[0].toFixed(1)}" cy="${p.hd[1].toFixed(1)}" r="8.4" stroke="${corpo}" stroke-width="${w * 0.8}"/>`
+    + (K ? arcoGin(p, K, 19, arco, 1.6) : "") + linea([p.an, p.he, p.toe, p.an], corpo, w * 0.7) + linea([p.kn, p.an], tibia, w) + linea([p.hip, p.kn], coscia, w) + j(p.hip, coscia) + j(p.an, tibia) + j(p.kn, arco);
 }
 const svgBox = (x, y, w, h, s, al = "xMidYMid") => `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="${al} meet" fill="none" stroke-linecap="round" stroke-linejoin="round">${s}</svg>`;
-const suolo = (x0, x1, c = "rgba(255,255,255,.22)") => `<path d="M${x0} 0H${x1}" stroke="${c}" stroke-width="2.5"/>`;
+const suolo = (x0, x1, c = "rgba(255,255,255,.22)") => `<path d="M${x0} 0H${x1}" stroke="${c}" stroke-width="1.4"/>`;
 const pedane = (x, y = 0) => `<rect x="${x}" y="${y}" width="46" height="5.5" rx="2" fill="#2f323a" stroke="none"/><rect x="${x + 4}" y="${y}" width="38" height="2.4" rx="1.2" fill="#8a8e99" stroke="none"/>`;
 function figTest(K, lato) { // preparazione: l'atleta sulle pedane all'angolo scelto (CMJ: in piedi, freccia giù e su)
-  const p = posa(K ?? 172), fr = (x, y0, y1) => `<path d="M${x} ${y0}V${y1}M${x - 5} ${y1 + (y1 > y0 ? -6 : 6)}L${x} ${y1}L${x + 5} ${y1 + (y1 > y0 ? -6 : 6)}" stroke="${C_SHANK}" stroke-width="3.4"/>`;
-  const s = suolo(-78, 92) + pedane(-18, -5.5) + `<g transform="translate(0 -5.5)">${atletaSvg(p, { K, w: 6 })}</g>` + (K ? "" : fr(52, -96, -62) + fr(66, -62, -96));
+  const p = posa(K ?? 172), fr = (x, y0, y1) => `<path d="M${x} ${y0}V${y1}M${x - 5} ${y1 + (y1 > y0 ? -6 : 6)}L${x} ${y1}L${x + 5} ${y1 + (y1 > y0 ? -6 : 6)}" stroke="${C_SHANK}" stroke-width="2"/>`;
+  const s = suolo(-78, 92) + pedane(-18, -5.5) + `<g transform="translate(0 -5.5)">${atletaSvg(p, { K })}</g>` + (K ? "" : fr(52, -96, -62) + fr(66, -62, -96));
   return svgBox(-82, -175, 178, 187, lato === "SX" ? `<g transform="translate(14 0) scale(-1 1)">${s}</g>` : s);
 }
 function figHome() {
   const W = "#fff", F = "rgba(255,255,255,.28)", q = posa(88, { braccia: "bilanciere" }), [kx, ky] = q.kn, R = 34;
   let tac = ""; for (let a = 0; a < 360; a += 10) { const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180), r = a % 30 ? 2.2 : 4.4; tac += `M${pt2([kx + (R + 5) * c, ky + (R + 5) * s])}L${pt2([kx + (R + 5 + r) * c, ky + (R + 5 + r) * s])}`; } // goniometro sul ginocchio
   const disco = r => `<circle cx="${q.sh[0].toFixed(1)}" cy="${(q.sh[1] + 1).toFixed(1)}" r="${r}"/>`;
-  $("figSquat").innerHTML = svgBox(-50, -146, 124, 152, `<path d="M-40 0H66" stroke="${F}" stroke-width="1.6"/><path d="${tac}" stroke="${F}" stroke-width="1.1"/><circle cx="${kx}" cy="${ky}" r="${R}" stroke="${F}" stroke-width="1.1"/>`
-    + `<g stroke="${F}" stroke-width="2.2">${disco(24)}${disco(17)}</g>` + arcoGin(q, 88, R, W, 2.6) + atletaSvg(q, { coscia: W, tibia: W, arco: W, w: 5.4 }) + `<g fill="${W}" stroke="none">${disco(3.4)}</g>`, "xMaxYMax");
+  $("figSquat").innerHTML = svgBox(-50, -146, 124, 152, `<path d="M-40 0H66" stroke="${F}" stroke-width=".8"/><path d="${tac}" stroke="${F}" stroke-width=".6"/><circle cx="${kx}" cy="${ky}" r="${R}" stroke="${F}" stroke-width=".6"/>`
+    + `<g stroke="${F}" stroke-width=".9">${disco(24)}${disco(17)}</g>` + arcoGin(q, 88, R, W, 1) + atletaSvg(q, { coscia: W, tibia: W, arco: W, w: 1.5 }) + `<g fill="${W}" stroke="none">${disco(1.7)}</g>`, "xMaxYMax");
   const v = posa(172, { su: 30, punta: 48 });
-  $("figJump").innerHTML = svgBox(-46, -197, 100, 201, suolo(-40, 50, F) + pedane(-23, -5.5) + `<path d="M-32 -14V-52M-37.5 -46L-32 -52L-26.5 -46" stroke="${C_SHANK}" stroke-width="3"/>` + atletaSvg(v, { w: 6 }), "xMaxYMax");
+  $("figJump").innerHTML = svgBox(-46, -197, 100, 201, suolo(-40, 50, F) + pedane(-23, -5.5) + `<path d="M-32 -14V-52M-37.5 -46L-32 -52L-26.5 -46" stroke="${C_SHANK}" stroke-width="2"/>` + atletaSvg(v), "xMaxYMax");
   const P = [[10, 22], [32, 36], [54, 47], [76, 64], [98, 76]];
-  $("figAna").innerHTML = svgBox(0, 0, 112, 96, `<path d="M4 4V90H110" stroke="${F}" stroke-width="1.4"/><path d="M4 62H110" stroke="${F}" stroke-width="1" stroke-dasharray="1 4"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-opacity=".25" stroke-width="7"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-width="2.6"/>`
-    + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3.7" fill="${i > 2 ? "#ff4d57" : C_OK}" stroke="#191a1f" stroke-width="1.6"/>`).join(""), "xMaxYMid");
+  $("figAna").innerHTML = svgBox(0, 0, 112, 96, `<path d="M4 4V90H110" stroke="${F}" stroke-width="1"/><path d="M4 62H110" stroke="${F}" stroke-width="1" stroke-dasharray="1 4"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-opacity=".2" stroke-width="5"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-width="1.6"/>`
+    + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="2.9" fill="${i > 2 ? "#ff4d57" : C_OK}" stroke="#191a1f" stroke-width="1.4"/>`).join(""), "xMaxYMid");
 }
 // ---------- TEST · angoli in diretta e controllo della partenza (SJ) ----------
 // Lato fisso scelto nella preparazione. Angoli 2D in pixel, filtrati (One Euro) solo per la vista e il controllo.
@@ -1912,8 +1916,8 @@ function tlEsito(ok, txt) {
 // Catena spalla-anca-ginocchio-malleolo-punta con gli stessi colori della gamba 3D (dal vivo e nel report)
 function drawChain(g, P, u) {
   g.save();
-  [C_FOOT, C_THIGH, C_SHANK, C_FOOT].forEach((c, i) => { if (P[i] && P[i + 1]) strokeLine(g, [P[i], P[i + 1]], c, (i === 1 || i === 2 ? 8 : 6) * u); });
-  P.forEach((p, i) => { if (p) joint(g, p, (i === 2 ? 9 : 7) * u, [C_FOOT, C_THIGH, C_KNEE, C_SHANK, C_FOOT][i]); });
+  [C_FOOT, C_THIGH, C_SHANK, C_FOOT].forEach((c, i) => { if (P[i] && P[i + 1]) strokeLine(g, [P[i], P[i + 1]], c, (i === 1 || i === 2 ? 3.4 : 2.4) * u); });
+  P.forEach((p, i) => { if (p) joint(g, p, (i === 2 ? 5.4 : 4.2) * u, [C_FOOT, C_THIGH, C_KNEE, C_SHANK, C_FOOT][i]); });
   g.restore();
 }
 function testFrame(lm, t) {
@@ -1950,7 +1954,7 @@ function testFrame(lm, t) {
   tlView.clear(); misDraw(tlView);
   if (lm) {
     if (ok.an) tlView.follow(lm[I.an].x);
-    drawChain(tlView.ctx, ["sh", "hip", "kn", "an", "toe"].map(k => ok[k] ? tlView.pt(lm[I[k]]) : null), clamp(tlView.h / 820, 0.6, 1.5));
+    drawChain(tlView.ctx, ["sh", "hip", "kn", "an", "toe"].map(k => ok[k] ? tlView.pt(lm[I[k]]) : null), tlView.u);
   }
 
   tlFpsN++;
@@ -2322,7 +2326,7 @@ async function taLoad(id) {
 function taDraw() {
   const R = taCur.ana.rows[taIdx];
   taCtx.drawImage(taVid, 0, 0, taCanvas.width, taCanvas.height);
-  if (R?.p) drawChain(taCtx, [0, 1, 2, 3, 5].map(i => R.p[i]), taCanvas.height / 820); // piede = malleolo → punta (53.3), niente tallone
+  if (R?.p) drawChain(taCtx, [0, 1, 2, 3, 5].map(i => R.p[i]), taCanvas.height / 660); // piede = malleolo → punta (53.3), niente tallone
   const ev = TA_EV.find(([k]) => taCur.ana.ev[k] === taIdx);
   const f = v => v == null ? "--" : Math.round(v) + "°";
   const chip = (l, v, c = "") => `<span class="${c}"><small>${l}</small>${v}</span>`;
@@ -2360,8 +2364,8 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   if (!W || !H) return;
   if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = W * dpr; c.height = H * dpr; }
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
-  if (!out) { font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Gamba 3D", 14, 12); }
+  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
+  if (!out) { font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Gamba 3D", 14, 12); }
   const R = a.rows, n = R.length;
   if (!R.some(r => r.w)) { font(12); g.fillStyle = "#8b8d94"; g.textAlign = "center"; g.fillText("Punti 3D non disponibili per questa prova", W / 2, H / 2); return; }
   // spostamento del corpo: anca 2D (px video) → metri con la scala della tibia
@@ -2415,7 +2419,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
     x -= cx0; y -= cy0; z -= cz0;
     const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
     const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
-    const k = f / (D + z2); return [W / 2 + x1 * k, H * 0.5 + 4 + y2 * k, z2];
+    const k = f / (D + z2); return [W * (out ? 0.4 : 0.5) + x1 * k, H * 0.5 + 4 + y2 * k, z2]; // nel PDF a sinistra: le scritte non coprono il ginocchio
   };
   // pavimento: griglia tratteggiata leggera
   g.lineWidth = 1; g.strokeStyle = "rgba(255,255,255,.07)"; g.setLineDash([2, 4]);
@@ -2431,20 +2435,20 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   const sc = proj([(P[3][0] + P[4][0]) / 2, floorY, (P[3][2] + P[4][2] + P[8][2] + P[9][2]) / 4]);
   g.fillStyle = `rgba(0,0,0,${Math.max(0.15, 0.45 - lift)})`; g.beginPath(); g.ellipse(sc[0], sc[1], Math.max(14, 40 - lift * 60), Math.max(4, 10 - lift * 15), 0, 0, 2 * Math.PI); g.fill();
   const Q = P.map(proj);
-  const seg = (i, j, col, w, glow) => { g.strokeStyle = col; g.lineWidth = w; g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 10 : 0; g.beginPath(); g.moveTo(Q[i][0], Q[i][1]); g.lineTo(Q[j][0], Q[j][1]); g.stroke(); g.shadowBlur = 0; };
+  const seg = (i, j, col, w, glow) => { g.strokeStyle = col; g.lineWidth = w; g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 7 : 0; g.beginPath(); g.moveTo(Q[i][0], Q[i][1]); g.lineTo(Q[j][0], Q[j][1]); g.stroke(); g.shadowBlur = 0; };
   g.lineCap = g.lineJoin = "round";
   // piede = segmento malleolo → punta (53.3); il tallone resta solo nel calcolo dell'appoggio
-  const legO = () => { seg(5, 6, "rgba(160,163,172,.45)", 6); seg(6, 7, "rgba(160,163,172,.45)", 6); seg(7, 9, "rgba(160,163,172,.5)", 6); };
-  const legC = () => { seg(0, 1, "#0a84ff", 11, "#0a84ff90"); seg(1, 2, "#64d2ff", 9, "#64d2ff80"); seg(2, 4, "#e5e5ea", 8); g.fillStyle = "#e5e5ea"; g.beginPath(); g.arc(Q[4][0], Q[4][1], 4, 0, 2 * Math.PI); g.fill(); };
+  const legO = () => { for (const [i, j] of [[5, 6], [6, 7], [7, 9]]) seg(i, j, "rgba(160,163,172,.55)", 1.6); };
+  const legC = () => { seg(0, 1, C_THIGH, 2.8, "#0a84ff90"); seg(1, 2, C_SHANK, 2.8, "#64d2ff80"); seg(2, 4, C_FOOT, 2); };
   const otherBehind = (Q[5][2] + Q[6][2]) / 2 > (Q[0][2] + Q[1][2]) / 2;
   if (otherBehind) legO();
-  seg(0, 5, "rgba(255,255,255,.35)", 5); // bacino
+  seg(0, 5, "rgba(255,255,255,.35)", 1.4); // bacino
   legC();
   if (!otherBehind) legO();
-  for (const i of [0, 1, 2]) { g.fillStyle = "#fff"; g.beginPath(); g.arc(Q[i][0], Q[i][1], 5.5, 0, 2 * Math.PI); g.fill(); }
+  for (const [i, c] of [[0, C_THIGH], [1, C_KNEE], [2, C_SHANK]]) joint(g, Q[i], i === 1 ? 4 : 3.2, c);
   // pillole angoli accanto alle articolazioni
   const r = R[taIdx], pill = (q, txt, col) => {
-    font(11, 600); const tw = g.measureText(txt).width + 14, x = Math.min(W - tw - 6, q[0] + 12), y = q[1] - 9;
+    font(11, 500); const tw = g.measureText(txt).width + 14, x = Math.min(W - tw - 6, q[0] + 12), y = q[1] - 9;
     g.fillStyle = "rgba(20,21,24,.85)"; g.beginPath(); g.roundRect(x, y, tw, 18, 9); g.fill();
     g.fillStyle = col; g.beginPath(); g.arc(x + 7, y + 9, 3, 0, 2 * Math.PI); g.fill();
     g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(txt, x + 13, y + 9.5);
@@ -2462,7 +2466,7 @@ const taChartEl = document.getElementById("taChart");
 function taChart() {
   const a = taCur?.ana; if (!a) return;
   const c = taChartEl, [g, W, H] = taCtx2(c); if (!g) return;
-  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
   const R = a.rows, n = R.length, L = 40, Rt = 16, T = 74, B = 22; // in alto: legenda, poi due righe di etichette
   const vals = R.flatMap(r => [r.k, r.a]).filter(v => v != null);
   if (!vals.length) return;
@@ -2471,7 +2475,7 @@ function taChart() {
   c._geo = { x0: L, pw: W - L - Rt, n };
   const SER = [["k", "#ffd60a", 0, "Ginocchio"], ["a", "#64d2ff", 6, "Caviglia (tibia / malleolo-punta)"]];
   // titolo e legenda
-  font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Angoli", 16, 12);
+  font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Angoli", 16, 12);
   let lx = 16 + g.measureText("Angoli").width + 22; font(11);
   for (const [, col, , nome] of SER) { g.fillStyle = col; g.beginPath(); g.roundRect(lx, 17, 14, 4, 2); g.fill(); g.fillStyle = "#c9cad0"; g.fillText(nome, lx + 20, 13); lx += 20 + g.measureText(nome).width + 18; }
   font(10); g.fillStyle = "#6e7079"; g.fillText("linea tenue = dato grezzo", lx + 6, 14);
@@ -2483,7 +2487,7 @@ function taChart() {
     g.fillStyle = "#6e7079"; g.fillText(v + "°", L - 8, Y(v));
   }
   // eventi: linea sottile + etichetta a pillola
-  font(10, 600);
+  font(10, 500);
   for (const [k, l] of TA_EV) {
     const i = a.ev[k]; if (i == null) continue;
     g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(X(i), T - 2); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
@@ -2553,7 +2557,7 @@ function taFit(pts) { // retta ai minimi quadrati: y = q + p·x
 function taHip() {
   const a = taCur?.ana; if (!a) return;
   const c = taHipEl, [g, W, H] = taCtx2(c); if (!g) return;
-  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
   const R = a.rows, e = a.ev, s = a.cmPx, cmv = taCm(a);
   let [w0, w1] = taHipWin(a); if (cmv && cmv.cm >= 1) w0 = Math.max(0, Math.min(w0, cmv.at - 3));
   const ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null;
@@ -2567,7 +2571,7 @@ function taHip() {
   const ys = pts.map(p => p[1]), lo = Math.floor((Math.min(...ys) - 3) / 10) * 10, hi = Math.ceil((Math.max(...ys) + 5) / 10) * 10;
   const X = i => x0 + pw * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   c._geo = { x0, pw, w0, w1 };
-  font(13, 600); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.fillText("Trocantere", 16, 12);
+  font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.fillText("Trocantere", 16, 12);
   font(11); g.fillStyle = "#8b8d94"; g.fillText("spostamento verticale · cm", 16 + g.measureText("Trocantere ").width + 30, 14);
   // griglia leggera
   g.textAlign = "right"; g.textBaseline = "middle"; font(10);
@@ -2608,7 +2612,7 @@ function taHip() {
     const i = e[k], v = i == null ? null : d(i); if (v == null || i < w0 || i > w1) continue;
     const x = X(i), y = Y(v);
     g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.fillStyle = "#ff375f"; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke();
-    font(10, 600); const tw = g.measureText(l).width + 12, lx = k === "stc" ? x - tw - 8 : x + 8, ly = y - 9;
+    font(10, 500); const tw = g.measureText(l).width + 12, lx = k === "stc" ? x - tw - 8 : x + 8, ly = y - 9;
     g.fillStyle = "rgba(255,55,95,.18)"; g.beginPath(); g.roundRect(lx, ly, tw, 18, 9); g.fill();
     g.fillStyle = "#ff6482"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, lx + 6, ly + 9.5);
   }
@@ -2623,12 +2627,12 @@ function taHip() {
       g.fillStyle = "rgba(255,255,255,.04)"; g.beginPath(); g.roundRect(sx, y, side - 16, 50, 10); g.fill();
       g.fillStyle = col; g.beginPath(); g.roundRect(sx, y + 10, 3, 30, 2); g.fill();
       font(10); g.fillStyle = "#8b8d94"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText(nome, sx + 14, y + 9);
-      font(18, 600); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
+      font(18, 400); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
       font(11); g.fillStyle = "#8b8d94"; g.fillText(u, sx + 18 + vw, y + 29);
       y += 58;
     }
   } else {
-    font(10, 600); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
+    font(10, 500); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
     for (const [col, nome, v, u] of vals) { const t = `${nome} ${v} ${u}`; g.fillStyle = col; g.fillText(t, x, 28); x += g.measureText(t).width + 14; }
   }
 }
@@ -2652,7 +2656,7 @@ const taPushEl = document.getElementById("taPush");
 function taPush() {
   const a = taCur?.ana; if (!a) return;
   const c = taPushEl, [g, W, H] = taCtx2(c); if (!g) return;
-  const FONT = "-apple-system, system-ui, sans-serif", font = (px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
+  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
   const R = a.rows, sp = taSpinta(a);
   font(12); g.textBaseline = "top"; g.textAlign = "left";
   if (!sp) { g.fillStyle = "#8b8d94"; g.fillText("Spinta: serve lo stacco", 16, 16); return; }
@@ -2663,7 +2667,7 @@ function taPush() {
   const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
   const X = i => x0 + pw * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   c._geo = { x0, pw, w0, w1 };
-  font(13, 600); g.fillStyle = "#f2f2f7"; g.fillText("Spinta", 16, 12);
+  font(13, 500); g.fillStyle = "#f2f2f7"; g.fillText("Spinta", 16, 12);
   font(11); g.fillStyle = "#8b8d94"; g.fillText("ginocchio e caviglia dall'inizio allo stacco", 16 + g.measureText("Spinta ").width + 26, 14);
   g.textAlign = "right"; g.textBaseline = "middle"; font(10);
   for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) {
@@ -2676,7 +2680,7 @@ function taPush() {
   for (const [i, l] of [[sp.i0, "Inizio"], [near ? null : sp.ik, "Ginocchio max"], [sp.is, near ? "Stacco · ginocchio max" : "Stacco"]]) {
     if (i == null) continue; const x = X(i);
     g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x, T - 2); g.lineTo(x, H - B); g.stroke(); g.setLineDash([]);
-    font(10, 600); const tw = g.measureText(l).width + 12, lx = Math.max(x0, Math.min(x0 + pw - tw, x - tw / 2));
+    font(10, 500); const tw = g.measureText(l).width + 12, lx = Math.max(x0, Math.min(x0 + pw - tw, x - tw / 2));
     g.fillStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.roundRect(lx, H - B + 4, tw, 18, 9); g.fill();
     g.fillStyle = "#c7c7cc"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, lx + 6, H - B + 13.5);
   }
@@ -2689,7 +2693,7 @@ function taPush() {
     for (const i of [sp.i0, sp.ik, sp.is]) { const v = i == null ? null : R[i]?.[k]; if (v == null) continue; g.beginPath(); g.arc(X(i), Y(v), 5.5, 0, 2 * Math.PI); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke(); }
   }
   // legenda
-  font(10, 600); g.textBaseline = "middle"; g.textAlign = "left"; let lxx = x0 + 4;
+  font(10, 500); g.textBaseline = "middle"; g.textAlign = "left"; let lxx = x0 + 4;
   for (const [col, l] of [["#ffd60a", "Ginocchio"], ["#64d2ff", "Caviglia (tibia / malleolo-punta)"]]) { g.fillStyle = col; g.beginPath(); g.arc(lxx + 4, T - 18 + 22, 4, 0, 2 * Math.PI); g.fill(); g.fillStyle = "#c7c7cc"; g.fillText(l, lxx + 12, T + 4); lxx += g.measureText(l).width + 30; }
   if (taIdx >= w0 && taIdx <= w1) { g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(taIdx), T - 2); g.lineTo(X(taIdx), H - B); g.stroke(); }
   const cards = [
@@ -2704,12 +2708,12 @@ function taPush() {
       g.fillStyle = "rgba(255,255,255,.04)"; g.beginPath(); g.roundRect(sx, y, side - 16, 58, 10); g.fill();
       g.fillStyle = col; g.beginPath(); g.roundRect(sx, y + 12, 3, 34, 2); g.fill();
       font(10); g.fillStyle = "#8b8d94"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText(nome, sx + 14, y + 9);
-      font(18, 600); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
+      font(18, 400); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
       font(10); g.fillStyle = "#8b8d94"; if (u.length < 3) g.fillText(u, sx + 17 + vw, y + 29); else g.fillText(u, sx + 14, y + 44);
       y += 66;
     }
   } else {
-    font(10, 600); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
+    font(10, 500); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
     for (const [col, nome, v, u] of cards.slice(0, 2)) { const t = `${nome.split(" (")[0]} ${v}${u.length < 3 ? u : ""}`; g.fillStyle = col; g.fillText(t, x, 28); x += g.measureText(t).width + 14; }
   }
 }
@@ -2842,10 +2846,10 @@ function pdfBuild(pages) { // pages: [{jpg: Uint8Array, w, h}] → Blob PDF (un'
 async function taPdf() {
   const p = taCur, a = p?.ana; if (!a?.res || !taVid) return;
   taStop(); const keep = taIdx, R = a.rows, ev = a.ev, r = a.res;
-  const PW = 1240, PH = 1754, M = 60, FONT = "-apple-system, system-ui, sans-serif";
+  const PW = 1240, PH = 1754, M = 60;
   const page = () => { const c = document.createElement("canvas"); c.width = PW; c.height = PH; const g = c.getContext("2d"); g.fillStyle = "#0f1013"; g.fillRect(0, 0, PW, PH); return [c, g]; };
-  const font = (g, px, w = 500) => g.font = `${w} ${px}px ${FONT}`;
-  const txt = (g, s, x, y, px, col = "#f2f2f7", w = 500, al = "left") => { font(g, px, w); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; g.fillText(s, x, y); };
+  const font = (g, px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
+  const txt = (g, s, x, y, px, col = "#f2f2f7", w = 400, al = "left") => { font(g, px, w); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; g.fillText(s, x, y); };
   const card = (g, x, y, w, h) => { g.fillStyle = "#18191d"; g.beginPath(); g.roundRect(x, y, w, h, 18); g.fill(); g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1.5; g.stroke(); };
   const fit = (g, src, x, y, w, h) => { const k = Math.min(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k; g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); };
   const dt = new Date(p.ts), tS = i => i == null ? "--" : R[i].t.toFixed(3).replace(".", ",") + " s", deg = (i, k) => i == null || R[i][k] == null ? "--" : Math.round(R[i][k]) + "°";
@@ -2881,7 +2885,7 @@ async function taPdf() {
   // ---- 53.2: pagina bianca stile rivista, foto e grafici in riquadri scuri
   const INK = "#0b0c0f", MUT = "#6b7280", SUB = "#9ca3af", LINE = "#e5e7eb", SOFT = "#f4f5f7", DARK = "#111216", RED = "#c8102e";
   const white = () => { const [c, g] = page(); g.fillStyle = "#fff"; g.fillRect(0, 0, PW, PH); return [c, g]; };
-  const caps = (g, s, x, y, px, col, al = "left") => { font(g, px, 700); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; if (g.letterSpacing !== undefined) g.letterSpacing = "2px"; g.fillText(s.toUpperCase(), x, y); if (g.letterSpacing !== undefined) g.letterSpacing = "0px"; };
+  const caps = (g, s, x, y, px, col, al = "left") => { font(g, px, 500); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; if (g.letterSpacing !== undefined) g.letterSpacing = "2px"; g.fillText(s.toUpperCase(), x, y); if (g.letterSpacing !== undefined) g.letterSpacing = "0px"; };
   const top = (g, n) => {
     g.fillStyle = RED; g.fillRect(0, 0, PW, 10);
     caps(g, "AC Monza · Performance", M, 64, 14, MUT); caps(g, `Report salto · ${n}/2`, PW - M, 64, 14, MUT, "right");
@@ -2889,39 +2893,39 @@ async function taPdf() {
   };
   const tile = (g, x, y, w, h, r = 18) => { g.fillStyle = DARK; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
   const softc = (g, x, y, w, h, r = 18) => { g.fillStyle = SOFT; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
-  const section = (g, title, sub, y) => { txt(g, title, M, y, 26, INK, 750); if (sub) { font(g, 26, 750); txt(g, sub, M + g.measureText(title).width + 16, y, 16, SUB); } };
+  const section = (g, title, sub, y) => { txt(g, title, M, y, 26, INK, 500); if (sub) { font(g, 26, 500); txt(g, sub, M + g.measureText(title).width + 16, y, 16, SUB); } };
   // pagina 1
   const [c1, g1] = white(); top(g1, 1);
   caps(g1, `Report salto · ${p.tipo === "CMJ" ? "CMJ" : "Squat jump " + p.ang_obiettivo + "°"}`, M, 140, 16, RED);
-  txt(g1, p.atleta || "Atleta", M, 206, 62, INK, 800);
+  txt(g1, p.atleta || "Atleta", M, 206, 62, INK);
   txt(g1, `Lato ${p.lato === "DX" ? "destro" : "sinistro"}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
   // numeri: altezza grande in scuro + 4 schede chiare
   const ky = 288, kh = 250, bw = 440;
   tile(g1, M, ky, bw, kh, 22);
   { const gr = g1.createRadialGradient(M + 80, ky, 10, M + 80, ky, 360); gr.addColorStop(0, "rgba(10,132,255,.35)"); gr.addColorStop(1, "rgba(10,132,255,0)"); g1.fillStyle = gr; g1.beginPath(); g1.roundRect(M, ky, bw, kh, 22); g1.fill(); }
   caps(g1, "Altezza · tempo di volo", M + 30, ky + 48, 14, "#9fb6d6");
-  { const v = r.altezza_cm == null ? "--" : String(r.altezza_cm).replace(".", ","); font(g1, 120, 800); const vw = g1.measureText(v).width; txt(g1, v, M + 26, ky + 190, 120, "#fff", 800); txt(g1, "cm", M + 34 + vw, ky + 190, 34, "#9fb6d6", 600); }
+  { const v = r.altezza_cm == null ? "--" : String(r.altezza_cm).replace(".", ","); font(g1, 120, 300); const vw = g1.measureText(v).width; txt(g1, v, M + 26, ky + 190, 120, "#fff", 300); txt(g1, "cm", M + 34 + vw, ky + 190, 34, "#9fb6d6"); }
   const Ks = [["#bf5af2", "Volo", r.volo_ms, "ms"], ["#30d158", "Spinta", r.spinta_ms, "ms"], ["#ff9f0a", "Ammortizzazione", r.ammort_ms, "ms"], ["#eab308", "Ginocchio min. atterraggio", r.ginocchio_min_amm == null ? null : Math.round(r.ginocchio_min_amm), "°"]];
   const gw = (PW - 2 * M - bw - 2 * 18) / 2, gh = (kh - 18) / 2;
   Ks.forEach(([col, l, v, un], j) => {
     const x = M + bw + 18 + (j % 2) * (gw + 18), y = ky + Math.floor(j / 2) * (gh + 18); softc(g1, x, y, gw, gh);
     g1.fillStyle = col; g1.beginPath(); g1.arc(x + 28, y + 32, 6, 0, 2 * Math.PI); g1.fill(); caps(g1, l, x + 44, y + 37, 13, MUT);
-    const vs = v == null ? "--" : String(v).replace(".", ","); font(g1, 50, 800); const vw = g1.measureText(vs).width; txt(g1, vs, x + 24, y + 96, 50, INK, 800); txt(g1, un, x + 30 + vw, y + 96, 20, MUT, 600);
+    const vs = v == null ? "--" : String(v).replace(".", ",") + (un === "°" ? un : ""); font(g1, 50, 300); const vw = g1.measureText(vs).width; txt(g1, vs, x + 24, y + 96, 50, INK, 300); if (un !== "°") txt(g1, un, x + 30 + vw, y + 96, 20, MUT);
   });
   let y = ky + kh + 30;
-  if (a.warn) { g1.fillStyle = "#fff6e5"; g1.beginPath(); g1.roundRect(M, y, PW - 2 * M, 48, 14); g1.fill(); txt(g1, a.warn, M + 20, y + 31, 17, "#b45309", 600); y += 70; }
+  if (a.warn) { g1.fillStyle = "#fff6e5"; g1.beginPath(); g1.roundRect(M, y, PW - 2 * M, 48, 14); g1.fill(); txt(g1, a.warn, M + 20, y + 31, 17, "#b45309", 500); y += 70; }
   // sequenza
   section(g1, "Sequenza del salto", "video e gamba 3D negli istanti chiave", y + 34); y += 58;
   shots.forEach((s, j) => {
     const x = M + j * (slotW + 16);
     g1.save(); g1.beginPath(); g1.roundRect(x, y, slotW, vh, 16); g1.clip(); g1.fillStyle = "#000"; g1.fillRect(x, y, slotW, vh);
     g1.drawImage(s.v, cx, cy, cw, ch, x, y, slotW, vh); g1.restore();
-    font(g1, 14, 700); const tw = g1.measureText(s.l).width + 22; g1.fillStyle = "rgba(255,255,255,.92)"; g1.beginPath(); g1.roundRect(x + 10, y + 10, tw, 28, 14); g1.fill();
-    txt(g1, s.l, x + 21, y + 29, 14, INK, 700);
+    font(g1, 14, 500); const tw = g1.measureText(s.l).width + 22; g1.fillStyle = "rgba(255,255,255,.92)"; g1.beginPath(); g1.roundRect(x + 10, y + 10, tw, 28, 14); g1.fill();
+    txt(g1, s.l, x + 21, y + 29, 14, INK, 500);
     if (s.d3.width) { tile(g1, x, y + vh + 10, slotW, 250, 16); g1.save(); g1.beginPath(); g1.roundRect(x, y + vh + 10, slotW, 250, 16); g1.clip(); fit(g1, s.d3, x, y + vh + 10, slotW, 250); g1.restore(); }
     const yy = y + vh + 10 + 250 + 30;
-    txt(g1, tS(s.i), x + 2, yy, 15, MUT, 600);
-    txt(g1, `gin ${deg(s.i, "k")}`, x + 2, yy + 26, 17, INK, 700); txt(g1, `cav ${deg(s.i, "a")}`, x + slotW - 2, yy + 26, 17, INK, 700, "right");
+    txt(g1, tS(s.i), x + 2, yy, 15, MUT);
+    txt(g1, `gin ${deg(s.i, "k")}`, x + 2, yy + 26, 17, INK, 500); txt(g1, `cav ${deg(s.i, "a")}`, x + slotW - 2, yy + 26, 17, INK, 500, "right");
   });
   y += vh + 10 + 250 + 140;
   // tabella
@@ -2930,7 +2934,7 @@ async function taPdf() {
   cols.forEach((h, j) => caps(g1, h, M + j * cwT + (j ? cwT - 10 : 0), y + 22, 12, SUB, j ? "right" : "left"));
   TA_EV.forEach(([k, l], i) => {
     const yy = y + 40 + 50 * i; g1.fillStyle = LINE; g1.fillRect(M, yy, PW - 2 * M, 1.5);
-    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "a"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + j * cwT + (j ? cwT - 10 : 0), yy + 33, 19, j ? INK : MUT, j ? 650 : 500, j ? "right" : "left"));
+    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "a"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + j * cwT + (j ? cwT - 10 : 0), yy + 33, 19, j ? INK : MUT, 400, j ? "right" : "left"));
   });
 
   // pagina 2
