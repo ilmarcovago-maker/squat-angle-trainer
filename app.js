@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.6";
+const BUILD = "54.7";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -2961,14 +2961,20 @@ document.getElementById("taExp").addEventListener("click", async () => {
   }
   const { video: _v, ...meta } = p;
   files.push(new File([JSON.stringify(meta)], `${nome}.json`, { type: "application/json" }));
+  condividi(files, nome);
+});
+async function condividi(files, nome) { // condivisione iOS (File, AirDrop, chat), altrimenti download
   try {
     if (navigator.canShare?.({ files })) { await navigator.share({ files, title: nome }); return; }
-  } catch (e) { if (e.name === "AbortError") return; }
-  for (const f of files) { // senza condivisione: download dei file
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    if (e.name === "NotAllowedError") { toast("File pronto", { btn: "Condividi", on: () => condividi(files, nome), ms: 20000 }); return; } // preparazione lunga: iOS vuole un altro tocco
+  }
+  for (const f of files) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-});
+}
 // ---------- 52.9 PDF del report (A4, 2 pagine, disegnato su canvas e messo in un PDF scritto a mano: niente librerie, funziona offline) ----------
 function pdfBuild(pages) { // pages: [{jpg: Uint8Array, w, h}] → Blob PDF (un'immagine JPEG a pagina intera A4)
   const enc = new TextEncoder(), parts = [], offs = [];
@@ -3213,7 +3219,7 @@ async function tgRender() {
   const giorni = [...new Set([oggi, ...Object.keys(cnt)])].sort((a, b) => new Date(b) - new Date(a)); if (!giorni.includes(tgDay)) tgDay = oggi;
   $("tgDay").innerHTML = giorni.map(d => `<option value="${d}"${d === tgDay ? " selected" : ""}>${d === oggi ? "Oggi" : new Date(d).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short", year: "2-digit" })} · ${cnt[d] || 0} ${cnt[d] === 1 ? "prova" : "prove"}</option>`).join("");
   const D = L.filter(r => r.giorno === tgDay), m = tgMancano(L).length, go = $("tgGo");
-  go.textContent = bg.on ? "Ferma" : m ? `Analizza tutto (${m})` : "Tutto analizzato"; go.disabled = !bg.on && !m;
+  go.textContent = bg.on ? "Ferma" : m ? `Analizza tutto (${m})` : "Tutto analizzato"; go.disabled = !bg.on && !m; $("tgExp").disabled = !D.length;
   const c = (v, u) => v == null ? "--" : `${String(v).replace(".", ",")}${u}`, g = v => v == null ? "--" : `${Math.round(v)}°`;
   const riga = r => `<tr data-id="${esc(r.id)}" class="${r.scartata ? "scart" : ""}"><td>${new Date(r.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</td><td>${esc(r.salto)}${r.nota ? `<small> · ${r.nota}</small>` : ""}${r.dubbio ? "<small> · da controllare</small>" : ""}</td>` +
     (r.fatta ? [c(r.h, " cm"), c(r.volo, " ms"), g(r.gin), g(r.cav), g(r.amm)].map(x => `<td>${x}</td>`).join("") : `<td colspan="5">${r.scartata ? "scartata" : !r.video ? "senza video" : tgKo.has(r.id) ? "analisi non riuscita" : bg.coda.includes(r.id) ? "in coda" : "da analizzare"}</td>`) + `</tr>`;
@@ -3230,6 +3236,24 @@ async function tgApri(avvia) { // avvia = parte subito con le prove del giorno
   await tgRender();
 }
 document.querySelectorAll("[data-tutto]").forEach(b => b.addEventListener("click", () => tgApri(true)));
+// Esporta giornata (54.7): un solo JSON con tutte le prove del giorno mostrato, senza video. Curve per colonne: { t: [...], k: [...] }
+const TG_CURVE = ["t", ...TA_KEYS, "x"];
+function tgProva(p) {
+  const { video, frames, frames_col, ana, ...dati } = p; if (!ana?.rows) return { ...dati, analizzata: false }; // anche le analisi di una versione precedente: ana.v dice quale
+  const { rows, ...a } = ana, n = v => typeof v === "number" ? Math.round(v * 1000) / 1000 : v ?? null;
+  return { ...dati, analizzata: true, ana: { ...a, spinta: taSpinta(ana) ?? null, curve: Object.fromEntries(TG_CURVE.map(c => [c, rows.map(r => n(r[c]))])) } };
+}
+$("tgExp").addEventListener("click", async () => {
+  const b = $("tgExp"), giorno = tgDay; b.disabled = true;
+  try {
+    const ids = (await tgCarica()).filter(r => r.giorno === giorno).map(r => r.id), parti = [];
+    for (const id of ids) { const p = await tgLeggi(id); if (p) parti.push((parti.length ? "," : "") + JSON.stringify(tgProva(p))); }
+    const g = new Date(giorno), nome = `giornata_salti_${g.getFullYear()}-${String(g.getMonth() + 1).padStart(2, "0")}-${String(g.getDate()).padStart(2, "0")}`;
+    const legenda = { t: "tempo s", k: "ginocchio °", h: "anca °", a: "caviglia °", tr: "tronco °", hy: "anca y px", ty: "punta y px", af: "caviglia-piede °", x: "1 = stimato", ev: "indici nelle curve", cmPx: "cm per px" };
+    await condividi([new File([`{"app":"${BUILD}","giorno":"${nome.slice(-10)}","legenda":${JSON.stringify(legenda)},"prove":[`, ...parti, "]}"], `${nome}.json`, { type: "application/json" })], nome);
+  } catch (e) { console.error(e); toast("Esportazione non riuscita: riprova", { ko: true }); }
+  tgRender();
+});
 $("tgGo").addEventListener("click", async () => { if (bg.on) tgStop(); else await tgStart(); tgRender(); });
 $("tgDay").addEventListener("change", e => { tgDay = e.target.value; tgRender(); });
 $("tgClose").addEventListener("click", () => { tgOpen = false; $("tgOv").classList.add("hidden"); if (testOn) { tlReset(); tlSavedUi(); } });
