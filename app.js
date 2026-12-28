@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.9";
+const BUILD = "54.10";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -2365,11 +2365,14 @@ function taClean(ana, tibiaCm) {
   });
   ana.v = TA_V;
 }
-// Eventi sulla punta del piede (il tallone si alza prima dello stacco): volo sicuro = punta ≥6 cm sopra il suolo per ≥3 frame;
-// stacco = primo frame in aria (punta >2,5 cm sul suolo di partenza); atterraggio = primo frame con la punta entro 2,5 cm dal suolo
-// d'arrivo (il piede può atterrare un po' più avanti/indietro); conferma: ginocchio ≥140° allo stacco e all'atterraggio.
+// Eventi sulla punta del piede (il tallone si alza prima dello stacco). Volo (54.10) = punta ≥6 cm sopra il suolo per ≥3 frame, nel tratto in cui
+// l'anca arriva più in alto: non il più lungo, perché dopo l'atterraggio la punta può restare 6-12 cm più su per più tempo del volo.
+// Piede seguito sull'immagine: dal frame con l'anca più alta si va nelle due direzioni fino a dove la punta, scesa di almeno metà, smette di scendere: nei 3 frame
+// prima (stacco) non è più bassa di oltre 1 cm, nei 3 dopo (atterraggio) di oltre 2 cm. Il livello di partenza non conta: l'atleta può saltare o arrivare
+// spostato, e nella spinta e all'arrivo la punta va sotto quel livello. Soglie scelte sul tempo di volo delle pedane VALD (28/12/2026, 47 salti).
+// Punti del modello: stacco = punta >2,5 cm sul suolo di partenza, atterraggio = entro 2,5 cm dal suolo d'arrivo. Conferma: ginocchio ≥140° in tutti e due.
 // Inizio (SJ) = da quando l'anca sale senza fermarsi fino allo stacco; CMJ = il ginocchio comincia a piegarsi (taInizio).
-// Piede seguito sull'immagine: a terra la punta balla meno di 3 mm, quindi lo stacco è 1 cm sopra il livello tenuto nella spinta (j = primo frame oltre 2,5 cm)
+// Drop jump e rimbalzi, piede seguito sull'immagine: a terra la punta balla meno di 3 mm, quindi lo stacco è 1 cm sopra il livello tenuto nella spinta (j = primo frame oltre 2,5 cm)
 function taStacco(ana, j) {
   const R = ana.rows, y = i => R[i]?.ty ?? null, g = ana.pie ? taMed([3, 4, 5, 6, 7, 8].map(k => y(j - k))) : null; if (g == null) return j;
   while (j > 0 && y(j - 1) != null && (g - y(j - 1)) * (ana.cmPx || 0.33) > 1) j--;
@@ -2394,19 +2397,30 @@ function taEvents(ana, prova) {
   const ty = R.map(r => r.ty), hy = R.map(r => r.hy), first = Math.round(0.5 * fps);
   const g0 = taMed(ty.slice(0, first)) ?? taMed(ty);
   const up = (i, g) => ty[i] == null || g == null ? null : (g - ty[i]) * s;
-  let best = null, run = null; // tratto in aria più lungo
+  let best = null, run = null; // tratto in aria con l'anca più alta
   for (let i = 0; i <= n; i++) {
     const v = i < n ? up(i, g0) : null;
     if (v != null && v >= 6) { if (!run) run = [i, i]; else run[1] = i; }
-    else if (run) { if (run[1] - run[0] >= 2 && (!best || run[1] - run[0] > best[1] - best[0])) best = run; run = null; }
+    else if (run) { if (run[1] - run[0] >= 2 && (!best || taAlto(R, run) < taAlto(R, best))) best = run; run = null; }
   }
   ana.warn = null;
   if (best) {
-    let j = best[0]; while (j > 0 && (up(j - 1, g0) ?? 0) > 2.5) j--; ev.stc = taStacco(ana, j);
-    let a0 = best[1]; while (a0 < n && !(up(a0, g0) != null && up(a0, g0) <= 4)) a0++;
-    const g1 = a0 < n ? taMed(ty.slice(a0, a0 + Math.round(0.3 * fps))) : g0;
-    let a = best[1]; while (a < n && !(up(a, g1) != null && up(a, g1) <= 2.5)) a++;
-    if (a < n) ev.att = a;
+    let j = best[0], a = best[1];
+    if (ana.pie) {
+      let m = j; for (let i = j; i <= a; i++) if (ty[i] != null && hy[i] != null && (hy[m] == null || hy[i] < hy[m])) m = i; // anca più alta
+      const giu = i => [ty[i], ty[i + 1], ty[i + 2]].reduce((g, v) => v == null ? g : Math.max(g ?? v, v), null); // punto più basso nei 3 frame da i
+      const terra = (i, da, cm) => { const h = up(i, g0), g = giu(da); return h != null && g != null && h <= up(m, g0) / 2 && (g - ty[i]) * s <= cm; };
+      j = a = m; while (j > 0 && !terra(j - 1, j - 4, 1)) j--;
+      while (a < n && !terra(a, a + 1, 2)) a++;
+    } else {
+      while (j > 0 && (up(j - 1, g0) ?? 0) > 2.5) j--;
+      let a0 = a; while (a0 < n && !(up(a0, g0) != null && up(a0, g0) <= 4)) a0++;
+      const g1 = a0 < n ? taMed(ty.slice(a0, a0 + Math.round(0.3 * fps))) : g0;
+      while (a < n && !(up(a, g1) != null && up(a, g1) <= 2.5)) a++;
+    }
+    if (j > 0 && a - j <= 0.9 * fps) { ev.stc = j; if (a < n) ev.att = a; } // oltre 0,9 s non è un volo
+  }
+  if (ev.stc != null) {
     const kOk = i => i == null || R[i].k == null || R[i].k >= 140;
     if (!kOk(ev.stc) || !kOk(ev.att)) ana.warn = "Stacco/atterraggio da controllare (ginocchio piegato)";
   } else ana.warn = "Volo non trovato: segna stacco e atterraggio a mano";
@@ -2440,15 +2454,15 @@ function taAria(ana) {
   }
   return air;
 }
+const taAlto = (R, [a, b]) => { let m = null; for (let i = a; i <= b; i++) if (R[i].hy != null) m = m == null ? R[i].hy : Math.min(m, R[i].hy); return m ?? Infinity; }; // anca più alta nel tratto [a, b], in px: più piccolo = più alto
 const taBasso = (R, a, b) => { let m = a; for (let i = a; i <= b; i++) if (R[i].hy != null && (R[m].hy == null || R[i].hy > R[m].hy)) m = i; return m; }; // anca più bassa tra a e b
 const taDubbio = (R, ev) => [ev.stc, ev.att].some(i => R[i].k != null && R[i].k < 140) ? "Stacco/atterraggio da controllare (ginocchio piegato)" : null;
 function taEventsDj(ana) {
-  const R = ana.rows, n = R.length, fps = ana.fps, ev = { con: null, ini: null, stc: null, att: null, amm: null }, hy = R.map(r => r.hy), air = taAria(ana);
-  const alto = ([a, b]) => { let m = null; for (let i = a; i <= b; i++) if (hy[i] != null) m = m == null ? hy[i] : Math.min(m, hy[i]); return m ?? Infinity; };
+  const R = ana.rows, n = R.length, fps = ana.fps, ev = { con: null, ini: null, stc: null, att: null, amm: null }, air = taAria(ana);
   let best = null;
   for (let q = 1; q < air.length; q++) {
     const [a, b] = air[q], gap = (a - air[q - 1][1] - 1) / fps, volo = (b - a + 1) / fps;
-    if (b < n - 1 && gap > 0.05 && gap <= 0.8 && volo >= 0.15 && volo <= 0.9 && (!best || alto(air[q]) < alto(best.v))) best = { v: air[q], c: air[q - 1][1] + 1 };
+    if (b < n - 1 && gap > 0.05 && gap <= 0.8 && volo >= 0.15 && volo <= 0.9 && (!best || taAlto(R, air[q]) < taAlto(R, best.v))) best = { v: air[q], c: air[q - 1][1] + 1 };
   }
   ana.warn = null;
   if (!best) { ana.warn = "Contatto e salto non trovati: segna gli eventi a mano"; return ev; }
@@ -2499,16 +2513,18 @@ function taEsito(p) {
   else if (conAng(p.tipo)) { const c = taCm(a); if (c && c.cm >= 1) { ok = false; mot = `Contromovimento: l'anca scende di ${String(c.cm).replace(".", ",")} cm prima della spinta`; } }
   p.valida = ok; p.motivo = mot;
 }
-// Regole che lavorano sulle curve (54.9: inizio del CMJ, contromovimento dell'SJ). Le prove analizzate prima si correggono quando si leggono,
-// senza rileggere il video; un evento spostato a mano resta dov'è.
-const TA_REGOLE = 1;
+// Regole che lavorano sulle curve (54.9: inizio del CMJ, contromovimento dell'SJ; 54.10: volo dei salti singoli). Le prove analizzate prima si correggono
+// quando si leggono, senza rileggere il video. In una prova corretta a mano stacco e atterraggio restano quelli, così l'altezza già letta non cambia.
+const TA_REGOLE = 2;
+const taMano = a => !!a?.auto && Object.keys(a.auto).some(k => a.ev[k] !== a.auto[k]); // almeno un evento spostato a mano
 function taIniCmj(p) {
   const a = p.ana; if (conAng(p.tipo) || conCon(p.tipo) || a.ev.ini !== a.auto?.ini) return;
   a.ev.ini = a.auto.ini = taInizio(a, a.ev.stc);
 }
 function taRegole(p) {
-  if (!p?.ana?.ev || !taFatta(p) || p.ana.reg === TA_REGOLE) return p;
-  taIniCmj(p); p.ana.res = taResults(p.ana); p.ana.reg = TA_REGOLE; taEsito(p); return p;
+  const a = p?.ana; if (!a?.ev || !taFatta(p) || a.reg === TA_REGOLE) return p;
+  if (taMano(a)) taIniCmj(p); else if (!conCon(p.tipo)) { a.ev = taEvents(a, p); a.auto = { ...a.ev }; }
+  a.res = taResults(a); a.reg = TA_REGOLE; taEsito(p); return p;
 }
 async function taSaveAna(prova) {
   const ana = prova.ana; tgRighe.delete(prova.client_id);
@@ -2557,7 +2573,7 @@ const taFatta = p => !!p.ana?.rows && p.ana.v === TA_V;
 async function taCalcola(prova, opt) { // analisi completa di una prova: curve, eventi, risultati, salvataggio
   const ana = await taAnalyze(prova, opt), old = prova.ana?.rows?.length === ana.rows.length ? prova.ana : null;
   // prova corretta a mano: dopo una rianalisi restano gli eventi di prima, così l'altezza già letta non cambia
-  const tieni = (r, o) => { if (o?.auto && Object.keys(o.auto).some(k => o.ev[k] !== o.auto[k])) { Object.assign(r.ev, o.ev); Object.assign(r.auto, o.auto); } };
+  const tieni = (r, o) => { if (taMano(o)) { Object.assign(r.ev, o.ev); Object.assign(r.auto, o.auto); } };
   if (aRimbalzi(prova.tipo)) { taRimbalzi(ana); if (old?.rim?.length === ana.rim.length) ana.rim.forEach((r, i) => tieni(r, old.rim[i])); }
   else { ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; tieni(ana, old); }
   prova.ana = ana; taRegole(prova); await taSaveAna(prova);
