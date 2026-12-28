@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="54.3">
+  <meta name="app-build" content="54.4">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="preload" href="vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=54.3">
+  <link rel="stylesheet" href="style.css?v=54.4">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -200,7 +200,7 @@
       <header class="tsHd"><button id="testBack" class="icb" aria-label="Inizio"><svg class="ic"><use href="#i-home"/></svg></button><h1>Test salto</h1><button id="tsProve" class="bt">Prove salvate</button></header>
       <div class="tsBody">
         <section class="tsFig"><div id="tsFigBox"></div>
-          <div class="tsStep" id="tsAngBox"><button id="tsAngM" class="stp" aria-label="meno 5 gradi"><svg class="ic"><use href="#i-min"/></svg></button><div><b id="tsAng">120°</b><small>partenza del ginocchio</small></div><button id="tsAngP" class="stp" aria-label="più 5 gradi"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+          <div class="tsStep" id="tsAngBox"><button id="tsAngM" class="stp" aria-label="meno 5 gradi"><svg class="ic"><use href="#i-min"/></svg></button><div><b id="tsAng">120°</b><small id="tsAngT">partenza del ginocchio</small></div><button id="tsAngP" class="stp" aria-label="più 5 gradi"><svg class="ic"><use href="#i-plus"/></svg></button></div>
         </section>
         <section class="tsOpt">
           <div class="cd ath">
@@ -211,9 +211,9 @@
               <label><small>Arto</small><span><input id="tsArto" type="number" inputmode="decimal" min="50" max="120" step="0.1" placeholder="–"><em>cm</em></span></label>
             </div>
           </div>
-          <div class="cd"><h3>Tipo di salto</h3><div class="seg" id="tsTipo"><button data-v="SJ120">SJ 120°</button><button data-v="SJ90">SJ 90°</button><button data-v="CMJ">CMJ</button><button data-v="CMJBL">CMJ braccia</button><button data-v="CMJ1">CMJ 1 gamba</button></div></div>
+          <div class="cd"><h3>Tipo di salto</h3><div class="seg" id="tsTipo"><button data-v="SJ120">SJ 120°</button><button data-v="SJ90">SJ 90°</button><button data-v="CMJ">CMJ</button><button data-v="CMJBL">CMJ braccia</button><button data-v="CMJ1">CMJ 1 gamba</button><button data-v="DJ">Drop jump</button><button data-v="DJ1">Drop 1 gamba</button></div></div>
           <div class="cd"><h3 id="tsLatoT">Lato verso l'iPad</h3><div class="seg" id="tsLato"><button data-v="SX">Sinistro</button><button data-v="DX">Destro</button></div></div>
-          <div class="cd tsGuide"><h3>Posizione</h3><p>iPad di lato, a circa 3 m, all'altezza del bacino. Atleta e pedane tutti dentro l'inquadratura, anche in volo. Buona luce.</p></div>
+          <div class="cd tsGuide"><h3>Posizione</h3><p id="tsPos">iPad di lato, a circa 3 m, all'altezza del bacino. Atleta e pedane tutti dentro l'inquadratura, anche in volo. Buona luce.</p></div>
         </section>
       </div>
       <footer class="tsFt"><p id="tsMsg"></p><button id="tsGo" class="cta" disabled>Avanti</button></footer>
@@ -260,6 +260,6 @@
 
     <div id="toast" class="hidden" role="status"><span></span><button></button></div>
   </main>
-  <script type="module" src="app.js?v=54.3"></script>
+  <script type="module" src="app.js?v=54.4"></script>
 </body>
 </html>
