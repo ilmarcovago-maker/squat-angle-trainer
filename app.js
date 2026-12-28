@@ -1437,11 +1437,11 @@ function misLoad() { // la prima volta che serve; se non parte, l'app funziona l
 // Chiamata a ogni fotogramma buono: lm = punti del modello, K = angolo del ginocchio
 function misFrame(lm, K) {
   if (!mis.on || K == null) return;
-  if (!mis.mod) { mis.load ||= misLoad(); return; }
   const s = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), W = Math.round(video.videoWidth * s), H = Math.round(video.videoHeight * s);
   if (W !== mis.W || H !== mis.H) Object.assign(mis, { W, H, q: null, out: null, sol: [], chk: false, ko: 0, next: 0, buf: [], res: null }); // iPad ruotato
   const inProva = testOn && (tl?.state === "vai" || tl?.state === "cmj");
-  if (!mis.busy && !inProva && performance.now() > mis.next && (K >= MIS_K[1] || (!active && !testOn) || (testOn && !mis.q))) misSearch(lm);
+  if (!mis.mod) mis.load ||= misLoad(); // intanto i campioni si raccolgono
+  else if (!mis.busy && !inProva && performance.now() > mis.next && (K >= MIS_K[1] || (!active && !testOn) || (testOn && !mis.q))) misSearch(lm);
   if (K < MIS_K[0] || K > MIS_K[1]) return;
   if (!(active || mis.now || inProva || (testOn && (testCfg.tipo === "CMJ" || Math.abs(K - testCfg.ang) <= 10)))) return;
   mis.buf.push(lm); if (mis.buf.length > MIS_MAX) mis.buf.shift();
@@ -1489,7 +1489,7 @@ function misCalc() { // mediana su tutti i fotogrammi raccolti; se ballano o son
   const [T, dT] = st("tib"), [F, dF] = st("fem"), r1 = v => Math.round(v * 10) / 10;
   const ok = dT < MIS_IQR && dF < MIS_IQR && T > MIS_TIB[0] && T < MIS_TIB[1] && F / T > MIS_RAP[0] && F / T < MIS_RAP[1];
   const prima = !!mis.res; mis.res = ok ? { T: r1(T), F: r1(F) } : null;
-  if (mis.res && (mis.now || (testOn && tl?.state === "pos"))) misApply(); // durante la serie si applica alla fine, prima di salvare
+  if (mis.res && (mis.now || (testOn && (tl?.state === "pos" || tl?.state === "esito")))) misApply(); // durante la serie e il salto si applica alla fine
   else if (prima !== !!mis.res) misChip();
 }
 function misApply() {
