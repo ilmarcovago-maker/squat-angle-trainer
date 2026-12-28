@@ -38,11 +38,13 @@ let toastT = 0, toastOn = null;
 function toast(txt, { btn = "", on = null, ms = 3500, ko = false } = {}) {
   const el = $("toast");
   el.querySelector("span").textContent = txt; el.querySelector("button").textContent = btn;
-  el.classList.toggle("ko", ko); el.classList.remove("hidden"); toastOn = on;
+  const sopra = ["modeScreen", "testScreen", "anaOverlay", "taOv", "athOverlay", "serOverlay", "setBox"].some(id => !$(id).classList.contains("hidden"));
+  el.classList.toggle("ko", ko); el.classList.toggle("qui", !sopra); el.classList.remove("hidden"); toastOn = on; // in allenamento sta sulla camera, mai sul pannello
   el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
   clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms);
 }
-$("toast").querySelector("button").addEventListener("click", () => { $("toast").classList.add("hidden"); toastOn?.(); });
+const toastOff = () => $("toast").classList.add("hidden");
+$("toast").querySelector("button").addEventListener("click", () => { toastOff(); toastOn?.(); });
 
 // ---------- Aggiornamenti ----------
 // La versione nuova del service worker resta in attesa: pallino rosso sull'ingranaggio e si applica
@@ -112,7 +114,12 @@ if ("serviceWorker" in navigator) {
     if (r.waiting) r.waiting.postMessage("skipWaiting"); // avvio: pagina già nuova, attiva in silenzio
     r.addEventListener("updatefound", () => {
       const sw = r.installing;
-      sw?.addEventListener("statechange", () => { if (sw.state === "installed") updUi(); });
+      sw?.addEventListener("statechange", async () => {
+        if (sw.state !== "installed") return;
+        // appena riaperta l'app la pagina è già quella nuova: si attiva in silenzio, senza chiedere "Aggiorna ora"
+        const ks = await caches.keys().catch(() => []);
+        if (r.waiting && ks.filter(k => k.startsWith("sat-")).pop() === `sat-v${BUILD}`) r.waiting.postMessage("skipWaiting"); else updUi();
+      });
     });
     r.update().catch(() => {});
     // l'app installata spesso riprende dal background senza ricaricarsi: controllo anche al ritorno
@@ -481,7 +488,7 @@ tibiaIn.addEventListener("change", () => {
     tibiaCm = v; localStorage.setItem(TIBIA_KEY, String(v)); saveProfile({ tibiaCm: v, tibiaPending: true, ...misMano() });
     if (athlete) tibiaToMv(athlete.id, v);
   }
-  else tibiaIn.value = tibiaCm;
+  else tibiaIn.value = loadProfile().tibiaCm || "";
 });
 const femIn = $("femIn"); // femore: solo sull'iPad (in MV non c'è il campo)
 femIn.addEventListener("change", () => {
@@ -673,7 +680,7 @@ function selectAthlete(g) {
   if (training && training.athleteId !== g.id) stopTraining(false); // cambio atleta = chiude il suo allenamento
   athlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
   localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
-  applyProfile();
+  toastOff(); applyProfile();
   renderAthlete();
   renderSeries();
   athOverlay.classList.add("hidden");
@@ -810,6 +817,8 @@ document.getElementById("mvLoginBtn").addEventListener("click", async () => {
     loadRoster(true);
   } catch (e) { athMsg.textContent = "MV Performance non raggiungibile (" + e.message + ")"; }
 });
+$("mvUser").addEventListener("keydown", e => { if (e.key === "Enter") $("mvPass").focus(); }); // Invio della tastiera
+$("mvPass").addEventListener("keydown", e => { if (e.key === "Enter") { $("mvPass").blur(); $("mvLoginBtn").click(); } });
 // ---------- Allenamento: Start/Stop per atleta, contiene le serie ----------
 const TRAIN_KEY = "sat_training", TRAINS_KEY = "sat_trainings";
 const trainInfo = document.getElementById("trainInfo");
@@ -873,7 +882,7 @@ document.getElementById("sumNext").addEventListener("click", () => { hideSummary
 function velColor(v) { return !vminTarget || v == null ? "#f5f5f7" : v >= vminTarget ? "#30d158" : "#ff4d57"; }
 function drawBars(cv, vels) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  if (!W || !H) return;
+  if (!W || H < 70) return; // troppo basso per le barre (telefono)
   cv.width = W * dpr; cv.height = H * dpr;
   const c = cv.getContext("2d");
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
@@ -899,13 +908,13 @@ function renderLiveBars() {
   if (active) drawBars(liveBars, repVels);
 }
 
-// Il tempo scorre SOLO durante una serie (durata della serie); fuori dalla serie restano serie e rep di oggi
+// Il tempo scorre SOLO durante una serie (durata della serie); fuori dalla serie restano le rep dell'allenamento
 let serieStart = 0;
 function renderTraining() {
   clearInterval(trainTick); trainTick = null;
   trainInfo.classList.toggle("hidden", !training);
   if (!training) return;
-  trainInfo.textContent = training.series ? `${training.series} serie · ${training.reps} rep` : "";
+  trainInfo.textContent = training.series ? `${training.reps} rep` : ""; // le serie sono numerate nell'elenco
   if (!active) return;
   const upd = () => { $("lvT").textContent = mmss(Math.max(0, Math.round((Date.now() - serieStart) / 1000))); };
   upd(); trainTick = setInterval(upd, 1000);
@@ -1117,7 +1126,7 @@ function openSerie(cid) {
   serCid = cid;
   const d = new Date(s.ts), locked = !!s.sent;
   document.getElementById("serTitle").textContent = `${s.athlete || "—"} · ${d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`;
-  document.getElementById("serSub").textContent = `${s.reps} rep · ${s.barKg ? cm1(s.barKg) + " kg" : "senza carico"} · ${num(s.meanVel)} m/s · tibia ${cm1(s.tibiaCm)} cm`
+  document.getElementById("serSub").textContent = `${s.reps} rep · ${s.barKg ? cm1(s.barKg) + " kg" : "senza carico"} · ${num(s.meanVel)} m/s · tibia ${s.misura === "nessuna" ? "provvisoria " : ""}${cm1(s.tibiaCm)} cm`
     + (locked ? " · inviata a MV" : s.rej ? " · rifiutata da MV: " + s.rej : "");
   const f = num;
   document.getElementById("serReps").innerHTML = (s.repMins || []).map((m, k) => `<tr>
@@ -1333,7 +1342,7 @@ function roiUi() { swUi(roiBtn, roi.on); $("roiEdit").classList.toggle("hidden",
 roiUi();
 // Il riquadro si sposta solo in modifica (fotogramma intero a vista, "Fatto" per chiudere): niente spostamenti per sbaglio
 let roiEditing = false;
-function setRoiEdit(on) { roiEditing = on && roi.on; $("roiBar").classList.toggle("hidden", !roiEditing); camView.setFull(roiEditing); if (roiEditing) setBox.classList.add("hidden"); }
+function setRoiEdit(on) { roiEditing = on && roi.on; $("roiBar").classList.toggle("hidden", !roiEditing); camView.setFull(roiEditing); if (roiEditing) { setBox.classList.add("hidden"); toastOff(); } }
 roiBtn.addEventListener("click", () => { roi.on = !roi.on; roiSave(); roiUi(); segBuf = []; setRoiEdit(roi.on); });
 $("roiEdit").addEventListener("click", () => setRoiEdit(true));
 $("roiDone").addEventListener("click", () => setRoiEdit(false));
@@ -1434,7 +1443,7 @@ function misFrame(lm, K) {
   const inProva = testOn && (tl?.state === "vai" || tl?.state === "cmj");
   if (!mis.busy && !inProva && performance.now() > mis.next && (K >= MIS_K[1] || (!active && !testOn) || (testOn && !mis.q))) misSearch(lm);
   if (K < MIS_K[0] || K > MIS_K[1]) return;
-  if (!(active || mis.now || inProva || (testOn && testCfg.tipo !== "CMJ" && Math.abs(K - testCfg.ang) <= 10))) return;
+  if (!(active || mis.now || inProva || (testOn && (testCfg.tipo === "CMJ" || Math.abs(K - testCfg.ang) <= 10)))) return;
   mis.buf.push(lm); if (mis.buf.length > MIS_MAX) mis.buf.shift();
   if (mis.buf.length % 15 === 0) misCalc();
 }
@@ -1511,12 +1520,12 @@ function misUndo() { // Annulla: torna tutto com'era, anche le serie salvate nel
   const all = loadSeries(), old = u.prev.tibiaCm || 40;
   all.forEach((s, i) => { if (s.athleteId === u.id && !s.sent && s.misura === "pedane" && Date.parse(s.ts) >= u.ts) all[i] = { ...scaleSerie(s, 1 / u.k), tibiaCm: old, misura: "mano" }; });
   saveAll(all); if (u.prev.tibiaCm) tibiaToMv(u.id, u.prev.tibiaCm);
-  hideSummary(); misTibia(u.id); renderSeries(); misReset();
+  hideSummary(); misTibia(u.id); renderSeries(); misReset(); mis.show = 0;
 }
 function misChip() { // etichetta in alto sulla camera
   const el = $(testOn ? "tlPed" : "pedChip"), fresca = mis.show && performance.now() - mis.show < 6000;
   const [c, t] = mis.id == null ? ["", ""] : mis.res && (mis.on || fresca) ? ["ok", `Tibia ${cm1(mis.res.T)} · femore ${cm1(mis.res.F)}`]
-    : mis.on && mis.out ? ["ok", mis.now ? "Pedane viste, piega le ginocchia" : "Pedane viste"] : mis.manca ? ["wait", "Manca la tibia"] : ["", ""];
+    : mis.on && mis.out ? ["ok", mis.now || (testOn && testCfg.tipo === "CMJ") ? "Pedane viste, piega le ginocchia" : "Pedane viste"] : mis.manca ? ["wait", "Manca la tibia"] : ["", ""];
   el.className = "chip " + (t ? c : "hidden"); el.textContent = t;
 }
 function misDraw(v) { // contorno delle pedane: azzurro mentre misura, verde per un attimo quando ha finito
@@ -1746,7 +1755,7 @@ const pedane = (x, y = 0) => `<rect x="${x}" y="${y}" width="46" height="5.5" rx
 function figTest(K, lato) { // preparazione: l'atleta sulle pedane all'angolo scelto (CMJ: in piedi, freccia giù e su)
   const p = posa(K ?? 172), fr = (x, y0, y1) => `<path d="M${x} ${y0}V${y1}M${x - 5} ${y1 + (y1 > y0 ? -6 : 6)}L${x} ${y1}L${x + 5} ${y1 + (y1 > y0 ? -6 : 6)}" stroke="${C_SHANK}" stroke-width="3.4"/>`;
   const s = suolo(-78, 92) + pedane(-18, -5.5) + `<g transform="translate(0 -5.5)">${atletaSvg(p, { K, w: 6 })}</g>` + (K ? "" : fr(52, -96, -62) + fr(66, -62, -96));
-  return svgBox(-82, -166, 178, 178, lato === "SX" ? `<g transform="translate(14 0) scale(-1 1)">${s}</g>` : s);
+  return svgBox(-82, -175, 178, 187, lato === "SX" ? `<g transform="translate(14 0) scale(-1 1)">${s}</g>` : s);
 }
 function figHome() {
   const W = "#fff", F = "rgba(255,255,255,.28)", q = posa(88, { braccia: "bilanciere" }), [kx, ky] = q.kn, R = 34;
@@ -1755,7 +1764,7 @@ function figHome() {
   $("figSquat").innerHTML = svgBox(-50, -146, 124, 152, `<path d="M-40 0H66" stroke="${F}" stroke-width="1.6"/><path d="${tac}" stroke="${F}" stroke-width="1.1"/><circle cx="${kx}" cy="${ky}" r="${R}" stroke="${F}" stroke-width="1.1"/>`
     + `<g stroke="${F}" stroke-width="2.2">${disco(24)}${disco(17)}</g>` + arcoGin(q, 88, R, W, 2.6) + atletaSvg(q, { coscia: W, tibia: W, arco: W, w: 5.4 }) + `<g fill="${W}" stroke="none">${disco(3.4)}</g>`, "xMaxYMax");
   const v = posa(172, { su: 30, punta: 48 });
-  $("figJump").innerHTML = svgBox(-46, -186, 100, 190, suolo(-40, 50, F) + pedane(-23, -5.5) + `<path d="M-32 -14V-52M-37.5 -46L-32 -52L-26.5 -46" stroke="${C_SHANK}" stroke-width="3"/>` + atletaSvg(v, { w: 6 }), "xMaxYMax");
+  $("figJump").innerHTML = svgBox(-46, -197, 100, 201, suolo(-40, 50, F) + pedane(-23, -5.5) + `<path d="M-32 -14V-52M-37.5 -46L-32 -52L-26.5 -46" stroke="${C_SHANK}" stroke-width="3"/>` + atletaSvg(v, { w: 6 }), "xMaxYMax");
   const P = [[10, 22], [32, 36], [54, 47], [76, 64], [98, 76]];
   $("figAna").innerHTML = svgBox(0, 0, 112, 96, `<path d="M4 4V90H110" stroke="${F}" stroke-width="1.4"/><path d="M4 62H110" stroke="${F}" stroke-width="1" stroke-dasharray="1 4"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-opacity=".25" stroke-width="7"/><path d="M8 18L104 82" stroke="${C_THIGH}" stroke-width="2.6"/>`
     + P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3.7" fill="${i > 2 ? "#ff4d57" : C_OK}" stroke="#191a1f" stroke-width="1.6"/>`).join(""), "xMaxYMid");
@@ -1940,7 +1949,7 @@ function testFrame(lm, t) {
       if (tl.tVai == null) tl.tVai = t;
       const left = TL_CMJ_REC - (t - tl.tVai);
       tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
-      if (left <= 0) { tl.state = "esito"; tlBig.classList.add("hidden"); tlSet("green", "Salvata  ·  CMJ registrato"); tlSave(true, null); tlNew.classList.remove("hidden"); }
+      if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", "Salvata  ·  CMJ registrato"); tlNew.classList.remove("hidden"); }
     } else if (tl.state === "pos") tlSet("grey", lm ? "Quando è pronto, tocca Registra" : "Atleta non trovato");
     return;
   }
@@ -2230,7 +2239,7 @@ async function taSaveAna(prova) {
   const ana = prova.ana;
   await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { Object.assign(g.result, { ana, tibia_cm: prova.tibia_cm ?? null, femore_cm: prova.femore_cm ?? null, valida: prova.valida, motivo: prova.motivo, live_valida: prova.live_valida, live_motivo: prova.live_motivo }); st.put(g.result); } }; });
 }
-const taMis = p => `tibia ${cm1(p.tibia_cm)} cm` + (p.femore_cm ? ` · femore ${cm1(p.femore_cm)} cm` : p.arto_cm ? ` · arto ${cm1(p.arto_cm)} cm` : ""); // misure usate nella prova
+const taMis = p => (p.tibia_cm ? `tibia ${cm1(p.tibia_cm)} cm` : "tibia non misurata") + (p.femore_cm ? ` · femore ${cm1(p.femore_cm)} cm` : p.arto_cm ? ` · arto ${cm1(p.arto_cm)} cm` : ""); // misure usate nella prova
 function taHeadRender(prova) {
   const dt = new Date(prova.ts);
   document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +

@@ -230,8 +230,8 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .taView { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
 .taHero { flex: none; display: grid; grid-template-columns: minmax(230px, 1fr) 2.2fr; gap: 12px; }
 #taHead { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 18px 20px; border-radius: 24px; background: var(--s2); border: 1px solid var(--ln); } #taHead:empty { display: none; } #taHead .who b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.12; } #taHead .who span { font-size: 15px; color: var(--t2); } #taHead .meta { font-size: 14px; color: var(--t2); line-height: 1.5; }
-#taRes { min-width: 0; } .taWarn { margin: 0 0 8px; padding: 9px 14px; border-radius: 14px; background: rgba(255,159,10,.16); color: #ffc46b; font-size: 15px; }
-.taKpi { display: grid; grid-template-columns: 1.6fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; height: 100%; } .taKpi div { display: flex; flex-direction: column; justify-content: center; padding: 14px 18px; border-radius: 22px; background: var(--s2); border: 1px solid var(--ln); } .taKpi b { font: 700 31px/1.1 var(--num); letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .taKpi b small { margin-left: 4px; font: 500 15px var(--font); letter-spacing: 0; color: var(--t3); } .taKpi span { font-size: 14px; color: var(--t2); line-height: 1.25; } .taKpi span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--c, var(--blu)); }
+#taRes { min-width: 0; display: flex; flex-direction: column; } .taWarn { flex: none; margin: 0 0 8px; padding: 9px 14px; border-radius: 14px; background: rgba(255,159,10,.16); color: #ffc46b; font-size: 15px; }
+.taKpi { display: grid; grid-template-columns: 1.6fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; flex: 1; } .taKpi div { display: flex; flex-direction: column; justify-content: center; padding: 14px 18px; border-radius: 22px; background: var(--s2); border: 1px solid var(--ln); } .taKpi b { font: 700 31px/1.1 var(--num); letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .taKpi b small { margin-left: 4px; font: 500 15px var(--font); letter-spacing: 0; color: var(--t3); } .taKpi span { font-size: 14px; color: var(--t2); line-height: 1.25; } .taKpi span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--c, var(--blu)); }
 .taKpi div:first-child { grid-row: span 2; background: radial-gradient(circle at 18% 0%, rgba(10,132,255,.3), transparent 62%), var(--s2); } .taKpi div:first-child b { font-size: 78px; letter-spacing: -.045em; line-height: 1; } .taKpi div:first-child b small { font-size: 24px; } .taKpi div:first-child span { margin-top: 6px; font-size: 15px; }
 .taStage { flex: none; display: flex; gap: 12px; height: 50vh; } .taCanWrap, #ta3d { position: relative; flex: 1; min-width: 0; border-radius: 24px; overflow: hidden; display: flex; align-items: center; justify-content: center; } .taCanWrap { background: #000; border: 1px solid var(--ln); } #ta3d { background: radial-gradient(circle at 50% 40%, #1c1e24, #101115); border: 1px solid var(--ln); } #taCanvas { max-width: 100%; max-height: 100%; }
 #ta3dCv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } .ta3dPh { text-align: center; color: var(--t3); font-size: 14px; } .ta3dPh b { display: block; font-size: 17px; color: var(--t2); }
@@ -240,7 +240,7 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 #taSlider { flex: 1; min-width: 60px; height: 44px; margin: 0 12px; accent-color: var(--blu); -webkit-appearance: auto; appearance: auto; }
 #taTime { flex: none; display: flex; flex-wrap: wrap; gap: 8px; } #taTime span { padding: 7px 14px; border-radius: 999px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--s2); border: 1px solid var(--ln); } #taTime span small { margin-right: 6px; font-size: 14px; font-weight: 500; color: var(--t2); } #taTime span.ev { background: rgba(255,55,95,.18); color: #ff7d98; border-color: transparent; } #taTime span.est { background: rgba(255,159,10,.16); color: #ffc46b; border-color: transparent; }
 .taCard, .taSec { flex: none; background: #141518; border: 1px solid var(--ln); border-radius: 24px; } .taCard { padding: 10px; } .taSec { padding: 16px 18px; } .taSec h3 { margin-bottom: 10px; font-size: 15px; font-weight: 600; color: var(--t2); }
-.taCharts canvas { display: block; width: 100%; touch-action: manipulation; } #taChart { height: 280px; } #taHip { height: 300px; } #taPush { height: 320px; }
+.taCharts canvas { display: block; width: 100%; touch-action: manipulation; } #taChart { height: 280px; } #taHip { height: 345px; } #taPush { height: 365px; }
 .taSeg { display: inline-flex; gap: 2px; margin: 2px 2px 8px; padding: 4px; border-radius: 16px; background: var(--bg); } .taSeg button { min-height: 42px; padding: 0 18px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--t2); } .taSeg button.on { background: var(--s4); color: #fff; }
 .taGrid2 { flex: none; display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
 .taTab { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; } .taTab th { padding: 4px; font-size: 14px; font-weight: 500; color: var(--t2); } .taTab td { height: 42px; padding: 0 4px; text-align: center; border-top: 1px solid var(--ln); font-weight: 550; } .taTab td:first-child { text-align: left; color: var(--t2); font-weight: 500; }
@@ -249,10 +249,12 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 /* ---------- Avviso breve ---------- */
 #toast { position: fixed; left: 50%; bottom: calc(26px + var(--sb)); transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 6px; max-width: min(640px, calc(100% - 32px)); min-height: 58px; padding: 8px 10px 8px 24px; border-radius: 999px; background: #f5f5f7; color: #0b0c0f; font-size: 17px; font-weight: 600; box-shadow: 0 14px 50px rgba(0,0,0,.55); animation: toast .22s ease-out; } #toast span { padding-right: 14px; } #toast button { min-height: 42px; padding: 0 18px; border-radius: 999px; background: rgba(11,12,15,.09); font-weight: 700; } #toast button:empty { display: none; } #toast.ko { background: var(--red); color: #fff; }
 @keyframes toast { from { transform: translate(-50%, 20px); opacity: 0; } }
-main:has(#countdown:not(.hidden)) #toast { bottom: calc(150px + var(--sb)); } main:has(#summary:not(.hidden)) #toast { bottom: auto; top: calc(18px + var(--st)); } main:has(#testLive:not(.hidden)):has(#taOv.hidden) #toast { bottom: auto; top: calc(78px + var(--st)); } /* mai sopra recupero e pulsanti */
+#toast.qui { left: calc((100vw - clamp(344px, 33vw, 430px)) / 2); max-width: calc(100vw - clamp(344px, 33vw, 430px) - 28px); border-radius: 30px; }
+main:has(#countdown:not(.hidden)) #toast.qui { bottom: calc(150px + var(--sb)); } main:has(#summary:not(.hidden)) #toast.qui { bottom: auto; top: calc(14px + var(--st)); } main:has(#testLive:not(.hidden)):has(#taOv.hidden) #toast { bottom: auto; top: calc(78px + var(--st)); } /* mai sopra recupero e pulsanti */
 
 /* ---------- iPad in verticale, schermi bassi, telefono ---------- */
 @media (orientation: portrait) {
+  main:has(#testLive:not(.hidden)):has(#taOv.hidden) #toast { left: 62%; } /* a destra dell'angolo */
   .hmGrid { grid-template-columns: 1fr 1fr; grid-template-rows: 1.5fr 1fr; } .hm.big { grid-row: auto; grid-column: span 2; }
   .tsBody { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 1fr) auto; }
   #hud b { font-size: clamp(84px, 15vw, 128px); }
@@ -262,14 +264,23 @@ main:has(#countdown:not(.hidden)) #toast { bottom: calc(150px + var(--sb)); } ma
   .anaKpi { grid-template-columns: repeat(3, 1fr); } .anaGrid { grid-template-columns: 1fr; }
   .taMain { flex-direction: column; } #taList { width: 100%; flex-direction: row; overflow: auto hidden; } .taDay { width: auto; } .taStage { height: 38vh; } .taHero, .taGrid2 { grid-template-columns: 1fr; }
 }
+@media (orientation: portrait) and (min-width: 701px) { .secHd { flex-wrap: wrap; } .secHd h2 { flex-basis: 100%; } .secHd h2 span { display: inline; margin-left: 8px; } .secHd .bt { flex: 1; } }
 @media (orientation: landscape) and (max-height: 790px) {
   #sidePanel { gap: 9px; padding-top: calc(10px + var(--st)); padding-bottom: calc(10px + var(--sb)); } .pSet { gap: 8px; }
   #athBtn { padding: 10px 14px; } .ath .ava { width: 48px; height: 48px; } .mis label { padding: 7px 6px 7px 14px; } .load { padding: 9px 10px; } .stp { width: 56px; height: 56px; } #barIn { font-size: 44px; } .pars div { min-height: 46px; } .pars button { height: 44px; } #seriesList li { min-height: 52px; } #sessBtn { min-height: 64px; }
   .quad > div { padding: 13px 18px 12px; } .quad b { font-size: 48px; } #sumBars { height: 124px; } .sumBtns .bt { min-height: 56px; }
 }
-@media (max-width: 700px) { /* telefono: camera sopra, pannello sotto */
-  #stage { flex-direction: column; } #camWrap { flex: none; height: 44%; } #sidePanel { width: 100%; height: auto; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--ln); padding-top: 12px; } .pSet { overflow-y: auto; } .oggi { flex: none; } #seriesList { overflow: visible; }
-  #sumBars { display: none; } .sumBtns { flex-direction: row; } .sumBtns .bt { flex: 1; font-size: 16px; } .hm.big b { font-size: 38px; } .hm b { font-size: 23px; } .hm { padding: 18px 20px; border-radius: 26px; } .shBox { width: 100%; }
+@media (max-width: 700px), (max-height: 500px) { /* telefono, anche girato: il pannello scorre, il resoconto prende tutto lo schermo */
+  #summary { position: fixed; z-index: 16; } #sumBars { display: none; } .sumBtns { flex-direction: row; } .sumBtns .bt { flex: 1; font-size: 16px; } .sumBox .quad b { font-size: 46px; }
+  .pSet { overflow-y: auto; } .oggi { flex: none; } #seriesList { flex: none; overflow: visible; } #sessBtn { min-height: 60px; }
+  .lvRep { flex: none; flex-direction: row; align-items: baseline; gap: 10px; padding: 8px 0 10px; } .lvRep b { font-size: 60px; } .lvVel b { font-size: 54px; } #liveBars { display: none; }
+  .hm { padding: 16px 18px; border-radius: 26px; } .hm.big { padding: 20px 22px; } .hm b { font-size: 22px; } .hm.big b { font-size: 36px; } .hm small { font-size: 14px; } .hm.big small { font-size: 16px; } .hm .fig svg { height: 58%; } .hm:not(.big) .fig svg { top: 6%; height: 46%; }
+}
+@media (max-height: 500px) { .hm small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hm .fig svg { height: 82%; } .hm:not(.big) .fig svg { top: 10%; height: 80%; max-width: 32%; } .lvKp { display: none; } }
+@media (max-width: 700px) { /* telefono dritto: camera sopra, pannello sotto */
+  #toast.qui { left: 50%; max-width: calc(100% - 28px); }
+  #stage { flex-direction: column; } #camWrap { flex: none; height: 44%; } #sidePanel { width: 100%; height: auto; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--ln); padding-top: 12px; }
+  .hmHd h1, .tsHd h1 { font-size: 21px; } .hmFt { gap: 8px; font-size: 13px; } .hmFt .bt { min-height: 40px; padding: 0 12px; font-size: 13px; white-space: nowrap; } .shBox { width: 100%; }
   .tlTop { flex-wrap: wrap; } #tlLevel, #tlFps { display: none; } #tsGo { min-width: 0; flex: 1; } #tsMsg { flex: 1.2; font-size: 14px; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
