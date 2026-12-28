@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.2";
+const BUILD = "54.3";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1686,8 +1686,8 @@ const TEST_ATH_KEY = "sat_test_athlete", TEST_CFG_KEY = "sat_test_cfg";
 const SALTI = {
   SJ120: { ang: 120 }, SJ90: { ang: 90 },
   CMJ: { ang: null, nome: "CMJ", lungo: "Countermovement jump" },
-  CMJBL: { ang: null, nome: "CMJ braccia libere", lungo: "Countermovement jump · braccia libere" },
-  CMJ1: { ang: null, nome: "CMJ una gamba", lungo: "Countermovement jump", uno: true },
+  CMJBL: { ang: null, nome: "CMJ braccia libere", breve: "CMJ braccia", lungo: "Countermovement jump · braccia libere" },
+  CMJ1: { ang: null, nome: "CMJ una gamba", breve: "1 gamba", lungo: "Countermovement jump", uno: true },
 };
 const conAng = tipo => !SALTI[tipo] || SALTI[tipo].ang != null; // SJ: partenza ad angolo controllato
 const unaGamba = tipo => !!SALTI[tipo]?.uno;
@@ -1809,7 +1809,7 @@ const TL_NOMI = { sh: "spalla", hip: "anca", kn: "ginocchio", an: "caviglia", to
 const TL_TOL = 5, TL_STILL = 2, TL_HOLD = 2, TL_CM = 3, TL_PUSH = 10, TL_WAIT = 5; // °, °, s, °, °, s
 const tlCanvas = document.getElementById("tlCanvas"), tlCtx = tlCanvas.getContext("2d");
 const tlView = new View($("testLive"), tlCanvas, $("tlOvl"));
-const tlBox = document.getElementById("tlBox"), tlTxt = document.getElementById("tlTxt"), tlBig = document.getElementById("tlBig"), tlNew = document.getElementById("tlNew");
+const tlBox = document.getElementById("tlBox"), tlTxt = document.getElementById("tlTxt"), tlBig = document.getElementById("tlBig"), tlNew = document.getElementById("tlNew"), tlTipi = $("tlTipi");
 const tlF = { k: new OneEuro(1.0, 0.02), h: new OneEuro(1.0, 0.02), a: new OneEuro(1.0, 0.02), t: new OneEuro(1.0, 0.02) };
 let tl = null; // stato della prova in corso
 let tlFpsN = 0, tlFpsT0 = 0;
@@ -1817,7 +1817,7 @@ let tlFpsN = 0, tlFpsT0 = 0;
 function tlReset() {
   tl = { state: "pos", salva: "", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0, cm: 0, fr: [], rec: null, id: null };
   Object.values(tlF).forEach(f => f.reset());
-  tlBig.classList.add("hidden"); tlNew.classList.add("hidden"); tlDel.classList.add("hidden");
+  tlBig.classList.add("hidden"); tlNew.classList.add("hidden"); tlTipi.classList.add("hidden"); tlDel.classList.add("hidden");
   tlRec.classList.toggle("hidden", conAng(testCfg.tipo)); tlRec.disabled = false;
 }
 
@@ -1865,12 +1865,12 @@ function tlRecStop() { // risolve col Blob del video (o null)
 }
 async function tlSave(valida, motivo) {
   misCalc(); if (mis.id === testAthlete?.id) misApply(); // misura con le pedane arrivata durante la prova
-  const cur = tl, frames = cur.fr.slice(), pr = loadProfiles()[testAthlete?.id] || {};
+  const cfg = { ...testCfg }, cur = tl, frames = cur.fr.slice(), pr = loadProfiles()[testAthlete?.id] || {};
   const blob = await tlRecStop();
   const prova = {
     client_id: newId(), ts: new Date().toISOString(), app_versione: BUILD,
     atleta_id: testAthlete?.id ?? null, atleta: testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "",
-    tipo: testCfg.tipo, ang_obiettivo: conAng(testCfg.tipo) ? testCfg.ang : null, lato: testCfg.lato,
+    tipo: cfg.tipo, ang_obiettivo: conAng(cfg.tipo) ? cfg.ang : null, lato: cfg.lato, // cfg: il salto può cambiare mentre il video si chiude
     tibia_cm: pr.tibiaCm ?? null, femore_cm: pr.femoreCm ?? null, arto_cm: artoDi(pr), misura: pr.tibiaCm ? pr.mis?.src || "mano" : "nessuna",
     valida, motivo, ang_partenza: cur.angVai ? Math.round(cur.angVai * 10) / 10 : null,
     contromovimento_deg: cur.cm ? Math.round(cur.cm * 10) / 10 : 0, scartata: false,
@@ -1923,7 +1923,7 @@ function tlEsito(ok, txt) {
   tl.state = "esito"; tlSave(ok, ok ? null : txt);
   tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; // 53.4: niente più VALIDA / NON VALIDA (Marco), l'esito resta solo nei dati
   tlSet("green", `Salvata  ·  ${txt[0].toLowerCase()}${txt.slice(1)}`);
-  tlNew.classList.remove("hidden");
+  tlFine();
 }
 
 // Catena spalla-anca-ginocchio-malleolo-punta con gli stessi colori della gamba 3D (dal vivo e nel report)
@@ -1979,7 +1979,7 @@ function testFrame(lm, t) {
       if (tl.tVai == null) tl.tVai = t;
       const left = TL_CMJ_REC - (t - tl.tVai);
       tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
-      if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", `Salvata  ·  ${tipoTxt(testCfg.tipo)}`); tlNew.classList.remove("hidden"); }
+      if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", `Salvata  ·  ${tipoTxt(testCfg.tipo)}`); tlFine(); }
     } else if (tl.state === "pos") tlSet("grey", lm ? "Quando è pronto, tocca Registra" : "Atleta non trovato");
     return;
   }
@@ -2026,13 +2026,26 @@ async function testLiveOpen() {
   catch (e) { console.error(e); go.disabled = false; t("Il modello non si è caricato: riprova"); return; }
   tsRender();
   $("tlAth").textContent = testAthlete ? testAthlete.cognome : "";
-  $("tlTipo").textContent = `${tipoTxt(testCfg.tipo, testCfg.ang)} · ${latoTxt(testCfg.tipo, testCfg.lato)}`;
+  tlTipoUi();
   $("testLive").classList.remove("hidden");
   tlReset(); tlFpsN = 0; tlFpsT0 = performance.now(); tlSavedUi();
   testOn = true; misReset(); tlView.fit();
 }
 $("tsGo").addEventListener("click", testLiveOpen);
 tlNew.addEventListener("click", tlReset);
+// A prova salvata: rifare lo stesso salto (Nuova prova) o passare a un altro senza uscire dalla camera
+function tlFine() {
+  const v = Object.keys(SALTI).flatMap(t => unaGamba(t) ? ["SX", "DX"].map(l => [t, l, `${SALTI[t].breve} ${l.toLowerCase()}`]) : [[t, "", SALTI[t].breve || tipoTxt(t, SALTI[t].ang)]]);
+  tlTipi.innerHTML = v.map(([t, l, n]) => `<button data-v="${t}" data-l="${l}" class="${t === testCfg.tipo && (!l || l === testCfg.lato) ? "on" : ""}">${n}</button>`).join("");
+  tlTipi.classList.remove("hidden"); tlNew.classList.remove("hidden"); tlRec.classList.add("hidden");
+}
+tlTipi.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || tl?.state !== "esito") return;
+  if (b.dataset.v !== testCfg.tipo) { testCfg.tipo = b.dataset.v; if (conAng(testCfg.tipo)) testCfg.ang = SALTI[testCfg.tipo].ang; }
+  if (b.dataset.l) testCfg.lato = b.dataset.l;
+  tsSaveCfg(); tsRender(); tlTipoUi(); tlReset(); misReset();
+});
+function tlTipoUi() { $("tlTipo").textContent = `${tipoTxt(testCfg.tipo, testCfg.ang)} · ${latoTxt(testCfg.tipo, testCfg.lato)}`; }
 $("tlEnd").addEventListener("click", () => {
   if (tl?.rec && tl.state !== "esito") try { tl.rec.r.stop(); } catch {} // prova interrotta: niente salvataggio
   testOn = false; tl = null; misReset();
