@@ -5,7 +5,8 @@
 //  2) il suolo attorno (pedane o pavimento) si ritrova in ogni fotogramma: la stabilizzazione dell'iPad sposta l'immagine fino a 3 cm durante il salto;
 //  3) la scarpa è quello che copre il suolo: piede fermo contro lo stesso punto quando il piede è in volo → suola, punta e tallone;
 //     (dal vivo, o se il salto è troppo basso, il suolo vuoto non c'è: la scarpa è quello che non ha i colori del suolo)
-//  4) quella scarpa si insegue avanti e indietro: posizione, rotazione e piega delle dita.
+//  4) quella scarpa si insegue avanti e indietro: posizione, rotazione e piega delle dita;
+//  5) dalla scarpa inseguita si ricostruisce la sagoma intera, e dalla sagoma il malleolo, fermo rispetto al piede.
 // Se un passo non riesce non si inventa niente: restano i punti del modello.
 // Lo stesso file lavora come modulo (pagina) e come Worker, come pedane.js.
 const med = a => { const b = a.filter(v => v != null && v === v).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
@@ -185,10 +186,81 @@ export function fermo(img, p) {
   return contorno(Df, gw, gh, gx0, gy0, rum, Sh, dir, he, to);
 }
 
+// ---------- Sagoma intera ----------
+// Si parte da un piede tipo visto di lato, messo tra tallone, punta e suola trovati; ogni suo punto scivola verso dentro o fuori fino al bordo vero.
+// Coordinate in parti di lunghezza del piede: avanti dal tallone, altezza sulla suola. Giro: dietro in alto, tallone, suola, punta, dorso.
+const TIPO = [[.075, .36], [.045, .30], [.018, .22], [.002, .14], [.004, .075], [.03, .02], [.09, 0], [.18, 0], [.28, .004], [.38, .006], [.48, .004], [.58, 0], [.68, 0], [.77, .006], [.86, .024], [.94, .052], [.985, .09], [.998, .125], [.97, .165], [.90, .195], [.80, .228], [.70, .265], [.60, .305], [.52, .342], [.45, .385], [.40, .43]];
+const NS = 96, GIRO = (() => { // NS punti alla stessa distanza lungo il giro
+  const L = [0]; for (let i = 1; i < TIPO.length; i++) L.push(L[i - 1] + hyp(TIPO[i], TIPO[i - 1]));
+  return Array.from({ length: NS }, (_, k) => { const t = L[L.length - 1] * k / (NS - 1); let j = 0; while (j < L.length - 2 && L[j + 1] < t) j++; const f = (t - L[j]) / (L[j + 1] - L[j]); return TIPO[j].map((v, c) => v + f * (TIPO[j + 1][c] - v)); });
+})();
+const DORSO = NS >> 1; // da qui in poi il giro è sopra
+const MALL = [.21, .31]; // malleolo: 21% della lunghezza dal tallone, alto il 31%. Tra il malleolo segnato a mano e il punto attorno a cui gira la tibia (7 video): errore circa 1 cm
+const PUNTA = [1.01, .13]; // punta: l'estremo davanti, ad altezza fissa sulla suola. Lì il bordo è quasi verticale e il punto più in fuori può cadere ovunque tra suola e tomaia (4 cm = 10° alla caviglia)
+const INCL = 0.1; // inclinazione media della suola nell'immagine: la camera guarda un po' dall'alto e i piedi sono un po' aperti
+
+// Due indizi sommati: D(x,y) = quanto quel punto è diverso dal suolo vuoto, U(x,y) = quanto resta uguale mentre il piede si sposta (0-1; serve sul dorso, dove
+// dietro c'è l'altro piede, e con le scarpe scure sul suolo scuro). Il giro migliore si trova tutto insieme: bordo netto ma curva liscia.
+function scivola(W, D, U, rum, FL, dir, largo, freno) {
+  const N = W.map((_, i) => { const a = W[Math.max(0, i - 1)], c = W[Math.min(NS - 1, i + 1)], l = hyp(a, c) || 1; return [-(c[1] - a[1]) / l * dir, (c[0] - a[0]) / l * dir]; }); // verso fuori
+  const R = Math.round(largo * FL * 2), M = 2 * R + 1, G = 2 * Math.max(4, Math.round(0.07 * FL)), o0 = R + G + 2; // mezzi pixel; G = quanto si guarda indietro per la luce piena del piede
+  const E = W.map((p, i) => {
+    const [u, v] = GIRO[i], k = i > DORSO && v > 0.1 ? Math.min(1, Math.max(0, (0.99 - u) / 0.12)) : -1, [wd, wu] = k >= 0 ? [1 - 0.35 * k, 0.35 + 0.65 * k] : v > 0.2 ? [0.8, 0.5] : u > 0.9 ? [1, 0.35] : [1, 0.15], d = [], q = [];
+    for (let t = -o0; t <= R + 8; t++) { const x = p[0] + N[i][0] * t / 2, y = p[1] + N[i][1] * t / 2, z = D(x, y); d.push(z === z ? z : 2 * rum); q.push(U(x, y)); }
+    return Array.from({ length: M }, (_, j) => {
+      const c = j - R + o0; let a = 0, b = 0, m = 4 * rum; for (let t = 1; t <= 3; t++) { a += d[c - 2 * t] - d[c + 2 * t]; b += q[c - 2 * t] - q[c + 2 * t]; } for (let t = 1; t <= G; t++) m = Math.max(m, d[c - t]);
+      return wd * a / 3 / m + wu * b / 3 - freno * Math.abs(j - R) / R; // l'ombra a terra è molto più debole del piede: non conta come bordo
+    });
+  });
+  const V = [E[0]], da = []; // programmazione dinamica: al massimo 5 mezzi pixel di salto tra un punto e il prossimo
+  for (let i = 1; i < NS; i++) {
+    const v = new Array(M), q = new Array(M); for (let a = 0; a < M; a++) { let m = -Infinity; for (let c = Math.max(0, a - 5); c <= Math.min(M - 1, a + 5); c++) { const s = V[i - 1][c] - ((a - c) / 2 / FL * 11) ** 2; if (s > m) { m = s; q[a] = c; } } v[a] = m + E[i][a]; }
+    V.push(v); da.push(q);
+  }
+  let a = V[NS - 1].indexOf(Math.max(...V[NS - 1])), o = new Array(NS), f = 0; for (let i = NS - 1; i >= 0; i--) { o[i] = (a - R) / 2; f += E[i][a] / NS; if (i) a = da[i - 1][a]; }
+  for (let q = 0; q < 10; q++) o = o.map((v, i) => i && i < NS - 1 ? (o[i - 1] + 2 * v + o[i + 1]) / 4 : v);
+  return { C: W.map((p, i) => [p[0] + N[i][0] * o[i], p[1] + N[i][1] * o[i]]), f };
+}
+// Riferimento del piede: la suola dal tallone all'avampiede (i due appoggi), l'estremo dietro e quello davanti. px([avanti, su]) = punto dell'immagine
+function assi(C, dir) {
+  const giu = (a, b) => C.reduce((m, p, i) => i < DORSO + 11 && GIRO[i][1] < 0.04 && GIRO[i][0] >= a && GIRO[i][0] <= b && (!m || p[1] > m[1]) ? p : m, null), t = giu(0.05, 0.3), f = giu(0.55, 0.82);
+  const g = Math.atan2(f[1] - t[1], (f[0] - t[0]) * dir), c = Math.cos(g), s = Math.sin(g), Q = C.map(p => { const x = p[0] - t[0], y = p[1] - t[1]; return [x * c * dir + y * s, x * s * dir - y * c]; });
+  const x0 = Math.min(...Q.filter((_, i) => i < DORSO && GIRO[i][1] < 0.25).map(p => p[0])), L = Math.max(...Q.map(p => p[0])) - x0;
+  return { g, L, Q: Q.map(p => [(p[0] - x0) / L, p[1] / L]), px: ([u, v]) => { const x = x0 + u * L, y = v * L; return [t[0] + (x * c + y * s) * dir, t[1] + x * s - y * c]; } };
+}
+function sagoma(D, U, rum, { punta, tac, suola }, dir, Sh, xh) { // xh = dove dovrebbe stare il tallone secondo il modello → { C: contorno, mall, punta, tal } o null se il bordo non è credibile
+  // Il tallone può confondersi col suolo (pelle sul parquet): se è lontano da dove lo mette il modello si prova anche lì. Vince il bordo migliore, con dietro il suolo:
+  // se la differenza dal suolo continua oltre il tallone, il piede non è finito lì.
+  const dietro = A => { let a = 0, b = 0; for (let v = 0.05; v < 0.26; v += 0.025) for (let q = 2; q < 6; q++) { const p = A.px([0, v]), e = dir * q * Sh / 130; a += D(p[0] + e, p[1]) || 0; b += D(p[0] - e, p[1]) || 0; } return (a - b) / Math.max(a, 216 * rum); };
+  const prova = x => { const FL = Math.abs(punta[0] - x), { C, f } = scivola(GIRO.map(([u, v]) => [x + dir * u * FL, suola - v * FL]), D, U, rum, FL, dir, 0.085, 0.12), A = assi(C, dir); return { A, FL, voto: f + 0.3 * dietro(A) - 0.5 * Math.abs(A.px([0, PUNTA[1]])[0] - xh) / Sh }; };
+  let P = prova(tac[0]); if (Math.abs(tac[0] - xh) > 0.05 * Sh) for (const x of [xh, (xh + tac[0]) / 2]) { const q = prova(x); if (q.voto > P.voto) P = q; }
+  const { A, FL } = P; if (Math.abs(A.g) > 0.3) return null;
+  // seconda passata, più stretta, dal piede tipo adattato: inclinazione della suola e altezza del dorso
+  const alto = u => { let q = null; GIRO.forEach((p, i) => { if (i > DORSO && p[1] > 0.17 && (q == null || Math.abs(p[0] - u) < Math.abs(GIRO[q][0] - u))) q = i; }); let z = null; A.Q.forEach((p, i) => { if (i > DORSO && p[1] > 0.05 && GIRO[i][1] > 0.17 && (!z || Math.abs(p[0] - u) < Math.abs(z[0] - u))) z = p; }); return z ? z[1] / GIRO[q][1] : null; };
+  const k = Math.min(1.5, Math.max(0.6, med([0.6, 0.65, 0.7, 0.75, 0.8, 0.85].map(alto)) ?? 1));
+  const { C, f } = scivola(GIRO.map(([u, v]) => A.px([u, v > 0.1 ? v * (1 + (k - 1) * Math.min(1, (v - 0.1) / 0.08)) : v])), D, U, rum, FL, dir, 0.045, 0.1), B = assi(C, dir);
+  const p = B.px(PUNTA);
+  return f > 0.35 && Math.abs(B.g) < 0.3 && Math.abs(B.L / FL - 1) < 0.12 ? { C, mall: B.px(MALL), punta: p, tal: [B.px([0, PUNTA[1]])[0], p[1]] } : null; // tal alla stessa altezza della punta: la linea tallone → punta è parallela alla suola
+}
+
 // ---------- Tutto il video ----------
 // fr[i] = { g: grigi, w, h, x0, y0 } ritaglio attorno al piede; lm[i] = { hip, kn, an, he, toe, hipF, knF, anF, heF, toeF } in px (F = altra gamba); null se manca.
 // → { toe, he: [x, y] nel fotogramma; su: [punta, tallone] y riportate al fotogramma di riferimento (suolo fermo); dove } o null = usare i punti del modello
 export function segui(fr, lm) {
+  // Da dove partire: l'ultimo tratto lungo col piede fermo prima del punto più alto (l'atleta può sistemarsi mentre si registra).
+  // Se manca, o da lì la scarpa non si riesce a seguire: i primi fotogrammi, poi gli altri tratti fermi.
+  const vivi = lm.map((p, i) => fr[i] && p ? i : -1).filter(i => i >= 0), T = []; if (vivi.length < 20) return null;
+  const Sh = med(vivi.map(i => hyp(lm[i].kn, lm[i].an))), quota = vivi.map((_, q) => q > 1 && q < vivi.length - 2 ? med([-2, -1, 0, 1, 2].map(d => lm[vivi[q + d]].an[1])) : Infinity), cima = vivi[quota.indexOf(Math.min(...quota))]; // mediana di 5: un fotogramma in cui il modello è confuso non conta
+  for (let a = 0, b; a < vivi.length; a = Math.max(a + 1, b)) {
+    const X = [0, 1, 2, 3].map(() => [Infinity, -Infinity]); // estremi di caviglia e punta nel tratto
+    for (b = a; b < vivi.length; b++) { const p = lm[vivi[b]], v = [p.an[0], p.an[1], p.toe[0], p.toe[1]], Y = X.map(([m, M], k) => [Math.min(m, v[k]), Math.max(M, v[k])]); if (Y.some(([m, M], k) => M - m > (k < 2 ? 0.12 : 0.2) * Sh)) break; Y.forEach((y, k) => X[k] = y); }
+    if (b - a >= 12) T.push({ da: vivi[a], a: vivi[b - 1], n: b - a, prima: vivi[b - 1] < cima ? 1 : 0 });
+  }
+  T.sort((p, q) => q.prima - p.prima || q.n - p.n);
+  for (const t of T[0]?.prima && T[0].n >= 20 ? [T[0], null, ...T.slice(1, 4)] : [null, ...T.slice(0, 3)]) { const r = seguiDa(fr, lm, t); if (r) return r; }
+  return null;
+}
+function seguiDa(fr, lm, tratto) { // tratto = { da, a } col piede fermo; null = i primi fotogrammi
   const N = lm.length, buono = i => fr[i] && lm[i], vivi = []; for (let i = 0; i < N; i++) if (buono(i)) vivi.push(i);
   if (vivi.length < 20) return null;
   const Sh = med(vivi.map(i => hyp(lm[i].kn, lm[i].an))), run = med(vivi.map(i => lm[i].toe[0] - lm[i].he[0])), dir = Math.sign(run) || 1;
@@ -199,7 +271,7 @@ export function segui(fr, lm) {
   const primi = vivi.slice(0, 12), x00 = med(primi.map(i => lm[i].an[0])), y00 = med(primi.map(i => lm[i].an[1])), alto = i => Math.abs(y00 - lm[i].an[1]) / Sh;
   const fine = vivi.find(i => alto(i) > 0.2) ?? N, cand = [];
   for (const i of vivi) {
-    if (i >= fine - 6) break; if (!buono(i - 2) || alto(i) > 0.08 || Math.abs(lm[i].an[0] - x00) > 0.12 * Sh) continue;
+    if (tratto ? i < tratto.da || i > tratto.a : i >= fine - 6 || alto(i) > 0.08 || Math.abs(lm[i].an[0] - x00) > 0.12 * Sh) continue; if (!buono(i - 2)) continue;
     const p = lm[i], a = fr[i], b = fr[i - 2], xs = [p.an[0], p.he[0], p.toe[0]]; let s = 0, g = 0, n = 0;
     const u0 = Math.max(a.x0, b.x0, Math.min(...xs) - 0.1 * Sh | 0), u1 = Math.min(a.x0 + a.w, b.x0 + b.w, Math.max(...xs) + 0.2 * Sh | 0), v0 = Math.max(a.y0, b.y0, p.an[1] | 0), v1 = Math.min(a.y0 + a.h, b.y0 + b.h, Math.max(p.he[1], p.toe[1]) + 0.15 * Sh | 0);
     for (let y = v0; y < v1; y += 2) for (let x = u0; x < u1 - 2; x += 2) { const o = (y - a.y0) * a.w + x - a.x0; s += Math.abs(a.g[o] - b.g[(y - b.y0) * b.w + x - b.x0]); g += Math.abs(a.g[o + 2] - a.g[o]); n++; }
@@ -232,13 +304,13 @@ export function segui(fr, lm) {
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const X = x + gx0 - cg[0], Y = y + gy0 - cg[1], u = p[0] + c * X - s * Y, v = p[1] + s * X + c * Y; o[y * gw + x] = f && f(u, v) ? NaN : luce(k, u, v); }
     return o;
   };
-  let S = null;
+  let S = null, Dv = null, rumD = 1; // Dv, rumD = differenza dal suolo vuoto (NaN dove non si sa) e suo rumore: servono alla sagoma
   if (vuoti.length >= 4 && suolo[rif]) {
     const V = []; for (let q = 0; q < vuoti.length; q += Math.max(1, vuoti.length / 13)) V.push(nelSuolo(vuoti[q | 0], 0.06));
-    const P = vic.filter(i => suolo[i]).map(i => nelSuolo(i, null)), D = new Float32Array(gw * gh);
-    for (let q = 0; q < gw * gh; q++) { const b = V.map(o => o[q]).filter(v => v === v), t = med(P.map(o => o[q])); D[q] = b.length >= 2 && t != null ? Math.abs(t - med(b)) : 0; }
+    const P = vic.filter(i => suolo[i]).map(i => nelSuolo(i, null)), D = new Float32Array(gw * gh); Dv = new Float32Array(gw * gh);
+    for (let q = 0; q < gw * gh; q++) { const b = V.map(o => o[q]).filter(v => v === v), t = med(P.map(o => o[q])); Dv[q] = b.length >= 2 && t != null ? Math.abs(t - med(b)) : NaN; D[q] = Dv[q] || 0; }
     const Df = blur(D, gw, gh, 1), rum = med([...Df].filter((v, q) => q % 7 === 0 && !cop((q % gw) + gx0, (q / gw | 0) + gy0))) || 1;
-    S = contorno(Df, gw, gh, gx0, gy0, rum, Sh, dir, he, to);
+    S = contorno(Df, gw, gh, gx0, gy0, rum, Sh, dir, he, to); rumD = rum;
   }
   let dove = S ? "contorno" : "modello";
   if (!S) { // salto troppo basso o suolo non trovato: contorno dai colori, su più fotogrammi col piede fermo
@@ -273,10 +345,38 @@ export function segui(fr, lm) {
   }
   const presi = pose.filter(Boolean); if (presi.length < 0.7 * vivi.length || med(presi.map(q => q.s)) < 0.75) return null;
 
-  // Risultato: punta e tallone nel fotogramma e la loro altezza a suolo fermo
+  // 5) sagoma intera e malleolo. Senza suolo vuoto (o se il bordo non è credibile) niente sagoma: il malleolo viene da tallone, punta e suola
+  const xh = he[0] - dir * 0.08 * Sh; // tallone secondo il modello: quello vero sta in media 0,08 tibie più indietro
+  let Z = null; if (dove === "contorno") try { Z = sagoma((x, y) => luce({ I: Dv, w: gw, h: gh, x0: Math.round(gx0), y0: Math.round(gy0) }, x, y), uguale(), rumD, S, dir, Sh, xh); } catch (e) { console.warn("Sagoma", e); } // un errore qui non deve far perdere il piede già seguito
+  const xt = Math.abs(tac[0] - xh) > 0.05 * Sh ? (tac[0] + xh) / 2 : tac[0], lt = Math.abs(punta[0] - xt), ml = Z ? Z.mall : [xt + dir * MALL[0] * lt, suola - (MALL[1] + INCL * (0.7 - MALL[0])) * lt];
+  function uguale() { // la scarpa sovrapposta a sé stessa nei momenti in cui il piede è in posti diversi: dove resta uguale è scarpa, dove cambia è sfondo
+    const pos = pose.map((q, i) => q && suolo[i] ? [q.p[0] - suolo[i].p[0], q.p[1] - suolo[i].p[1], q.p[2]] : null), vel = pos.map((p, i) => { const a = pos[i - 1], b = pos[i + 1]; return p && a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 + Math.abs(b[2] - a[2]) * 0.3 * Sh : Infinity; }), Gr = [];
+    for (const i of pos.map((_, i) => i).filter(i => vel[i] < 0.05 * Sh && pose[i].s > 0.8).sort((a, b) => vel[a] - vel[b])) { // dai fotogrammi più fermi, 7 per posto
+      const g = Gr.find(g => Math.hypot(pos[g[0]][0] - pos[i][0], pos[g[0]][1] - pos[i][1]) < 0.12 * Sh); if (!g) { if (Gr.length < 14) Gr.push([i]); } else if (g.length < 7) g.push(i);
+    }
+    if (Gr.length < 3) return () => 0.5;
+    const x0 = Math.round(Math.min(tac[0], punta[0]) - 0.18 * Sh), y0 = Math.round(an[1] - 0.35 * Sh), w = Math.round(Math.max(tac[0], punta[0]) + 0.18 * Sh) - x0, h = Math.round(suola + 0.16 * Sh) - y0;
+    const foto = i => { // fotogramma riportato sulla scarpa di riferimento, con la stessa luce
+      const k = im(i, 1), p = pose[i].p, o = new Float32Array(w * h); let n = 0, a = 0, b = 0, aa = 0, ab = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = x + x0 - c[0], Y = y + y0 - c[1], d = Math.min(1, Math.max(0, (X - cern[0]) * dir / (0.12 * FL) + 0.5)), [u, v] = porta(T2, [p[0], p[1], p[2], p[3] * d], X, Y, d > 0); o[y * w + x] = luce(k, u, v); }
+      for (let j = 0; j < T2.n; j++) { const z = o[Math.round(T2.Y[j] + c[1] - y0) * w + Math.round(T2.X[j] + c[0] - x0)], t = T2.V[j]; if (z !== z || z == null) continue; n++; a += t; b += z; aa += t * t; ab += t * z; }
+      const g = Math.min(2.5, Math.max(0.4, (ab - a * b / n) / Math.max(1e-6, aa - a * a / n))), l = (b - g * a) / n; return o.map(z => (z - l) / g);
+    };
+    const Ms = Gr.map(g => { const L = g.map(foto); return Float32Array.from({ length: w * h }, (_, q) => med(L.map(o => o[q])) ?? NaN); }), k = im(rif, 1);
+    const Q = Float32Array.from({ length: w * h }, (_, q) => { // scarto tra i posti, meno quello che viene dai bordi interni non perfettamente sovrapposti
+      const v = Ms.map(m => m[q]).filter(z => z === z), m = med(v); if (v.length < 3) return 0;
+      const x = q % w + x0, y = (q / w | 0) + y0, g = Math.hypot(luce(k, x + 1, y) - luce(k, x - 1, y), luce(k, x, y + 1) - luce(k, x, y - 1)) / 2 || 0; return 1 / (1 + (Math.max(0, 1.4826 * med(v.map(z => Math.abs(z - m))) - 1.5 * g) / 9) ** 2);
+    });
+    return (x, y) => { const i = Math.round(x - x0), j = Math.round(y - y0); return i >= 0 && j >= 0 && i < w && j < h ? Q[j * w + i] : 0.5; };
+  }
+
+  // Risultato: su = altezza di punta e tallone a suolo fermo, toe = quella punta (servono a stacco e atterraggio);
+  // mal, pun, he = malleolo, punta e tallone dalla sagoma (angolo della caviglia e disegno).
+  // sag = sagoma da portare in ogni fotogramma con la sua posa: P = [x, y, quanto segue la piega delle dita] dal centro della scarpa, h = cerniera delle dita
   const toe = pose.map(q => q && porta(T2, q.p, punta[0] - c[0], punta[1] - c[1], true)), tal = pose.map(q => q && porta(T2, q.p, tac[0] - c[0], tac[1] - c[1])); let ult = null;
   const su = pose.map((q, i) => { ult = suolo[i]?.p || ult; if (!q) return null; const g = ult || [...cg, 0], k = Math.cos(g[2]), z = Math.sin(g[2]); return [toe[i], tal[i]].map(t => cg[1] - z * (t[0] - g[0]) + k * (t[1] - g[1])); });
-  return { toe, he: tal, su, dove, seguiti: presi.length, suolo: suolo.filter(Boolean).length };
+  const dov = (p, dita) => pose.map(q => q && porta(T2, q.p, p[0] - c[0], p[1] - c[1], dita)), sag = Z && { P: Z.C.filter((_, i) => i % 2 === 0 || i === NS - 1).map(p => { const x = p[0] - c[0]; return [x, p[1] - c[1], Math.min(1, Math.max(0, (x - cern[0]) * dir / (0.12 * FL) + 0.5))]; }), h: cern, dir };
+  return { toe, he: Z ? dov(Z.tal) : tal, mal: dov(ml), pun: Z ? dov(Z.punta, true) : toe, su, sag, pose: pose.map(q => q && q.p), dove, seguiti: presi.length, suolo: suolo.filter(Boolean).length };
 }
 
 // ---------- Worker ----------
