@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.11";
+const BUILD = "54.12";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -433,7 +433,7 @@ function camFoot(lm, [, k, a], s, t) { // → [tallone, punta] in px del video
   if (camPie.lato !== s) { camPie.reset(); camPie.lato = s; }
   return camPie.passo(p(k), p(a), he, to, t);
 }
-const C_THIGH = "#0a84ff", C_SHANK = "#64d2ff", C_KNEE = "#ffd60a", C_OK = "#30d158", C_FOOT = "#e9e9ee"; // stessi colori della gamba 3D
+const C_THIGH = "#0a84ff", C_SHANK = "#64d2ff", C_KNEE = "#ffd60a", C_OK = "#30d158", C_FOOT = "#e9e9ee"; // colori di linee, grafici e punti
 
 // Linee sottili con un filo di bordo scuro: si leggono su muro chiaro, legno e pantaloni neri
 function strokeLine(g, pts, col, w) {
@@ -2024,7 +2024,7 @@ function tlEsito(ok, txt) {
   tlFine();
 }
 
-// Catena spalla-anca-ginocchio-malleolo-punta con gli stessi colori della gamba 3D (dal vivo e nel report)
+// Catena spalla-anca-ginocchio-malleolo-punta con i colori C_* (dal vivo e nel report)
 function drawChain(g, P, u) {
   g.save();
   [C_FOOT, C_THIGH, C_SHANK, C_FOOT].forEach((c, i) => { if (P[i] && P[i + 1]) strokeLine(g, [P[i], P[i + 1]], c, (i === 1 || i === 2 ? 3.4 : 2.4) * u); });
@@ -2285,7 +2285,7 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
     taTs = Math.max(taTs + 1, performance.now());
     const res = landmarker.detectForVideo(v, taTs), lm = res.landmarks?.[0], wl = res.worldLandmarks?.[0];
     const row = rows[fi];
-    if (wl) row.w = TA_W3.flatMap(j => [wl[j].x, wl[j].y, wl[j].z]); // gamba 3D (metri, origine tra le anche): lato camera poi l'altro
+    if (wl) row.w = TA_W3.flatMap(j => [wl[j].x, wl[j].y, wl[j].z]); // punti 3D delle gambe (metri, origine tra le anche): lato camera poi l'altro
     if (lm) {
       rit.prendi(fi, v, lm);
       const P = {}, ok = {};
@@ -2301,11 +2301,12 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
         row.af = r1(Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI); }
       if (ok.sh && ok.hip) { const fwd = ok.he && ok.toe ? Math.sign(P.toe[0] - P.he[0]) || 1 : 1; row.tr = r1(Math.atan2((P.sh[0] - P.hip[0]) * fwd, P.hip[1] - P.sh[1]) * 180 / Math.PI); }
       row.hy = ok.hip ? r1(P.hip[1]) : null;
+      if (prova.tipo === "CMJBL") { const b = [0, 2, 4].map(d => lm[I.sh + d]); if (b.every(p => (p.visibility ?? 0) >= MIN_VIS)) row.b = [1, 2].flatMap(j => [(b[j].x - b[j - 1].x) * W, (b[j].y - b[j - 1].y) * Hh]).map(r1); } // spalla → gomito, gomito → polso (px), per l'omino 3D
       row.p = Object.keys(I).map(k => ok[k] ? [Math.round(P[k][0]), Math.round(P[k][1])] : null); // spalla, anca, ginocchio, caviglia, tallone, punta
     }
     if (i % 5 === 0) prog(0.95 * i / n);
   }
-  const ana = { fps, rows, doppi };
+  const ana = { fps, rows, doppi }; if (prova.tipo === "CMJBL") ana.br = 1;
   await pieApplica(ana, rit); if (!vivo()) throw new Error("annullata");
   taClean(ana, prova.tibia_cm);
   return ana;
@@ -2356,10 +2357,14 @@ function taClean(ana, tibiaCm) {
     x.forEach((v, i) => { if (v != null && h[i] == null) mod[i] = true; });
     out[k] = k === "ty" ? x : taSmooth(x);
   });
-  // gamba 3D: stessa pulizia su ognuna delle 30 coordinate (Hampel con soglia 2 cm, buchi, lisciatura)
+  // punti 3D delle gambe: stessa pulizia su ognuna delle 30 coordinate (Hampel con soglia 2 cm, buchi, lisciatura)
   if (R.some(r => r.w)) {
     const W3 = Array.from({ length: 30 }, (_, c) => taSmooth(taFill(taHampel(R.map((r, i) => bad[i] || !r.w ? null : r.w[c]), 3, 0.02), gap)));
     R.forEach((r, i) => { const v = W3.map(x => x[i]); r.w = v.some(z => z == null) ? null : v.map(z => Math.round(z * 1000) / 1000); });
+  }
+  if (ana.br && R.some(r => r.b)) { // braccia: stessa pulizia, in px
+    const B = [0, 1, 2, 3].map(c => taSmooth(taFill(taHampel(R.map((r, i) => bad[i] || !r.b ? null : r.b[c]), 3, px(3)), gap)));
+    R.forEach((r, i) => { const v = B.map(x => x[i]); if (v.some(z => z == null)) delete r.b; else r.b = v.map(z => Math.round(z * 10) / 10); });
   }
   R.forEach((r, i) => {
     TA_KEYS.forEach(k => { const v = out[k][i]; r[k] = v == null ? null : Math.round(v * 10) / 10; });
@@ -2572,7 +2577,7 @@ function taTibia(prova) { // prova fatta prima di avere la tibia: si usa quella 
   prova.tibia_cm = pr.tibiaCm; prova.femore_cm = pr.femoreCm ?? null;
   const sh = prova.ana?.rows && !prova.ana.cmPx ? taMed(prova.ana.rows.map(r => r.sh)) : null; if (sh) prova.ana.cmPx = pr.tibiaCm / sh;
 }
-const taFatta = p => !!p.ana?.rows && p.ana.v === TA_V;
+const taFatta = p => !!p.ana?.rows && p.ana.v === TA_V && (p.tipo !== "CMJBL" || !!p.ana.br); // CMJ braccia libere analizzati prima della 54.12: mancano le braccia
 async function taCalcola(prova, opt) { // analisi completa di una prova: curve, eventi, risultati, salvataggio
   const ana = await taAnalyze(prova, opt), old = prova.ana?.rows?.length === ana.rows.length ? prova.ana : null;
   // prova corretta a mano: dopo una rianalisi restano gli eventi di prima, così l'altezza già letta non cambia
@@ -2633,129 +2638,89 @@ document.querySelector(".taSeg").addEventListener("click", e => {
   for (const x of document.querySelectorAll(".taSeg button")) { x.classList.toggle("on", x === b); document.getElementById(x.dataset.c).classList.toggle("hidden", x !== b); }
   if (taCur?.ana) { taChart(); taHip(); taPush(); }
 });
-// Gamba 3D frame per frame dai punti 3D del modello (worldLandmarks: metri, origine tra le anche, y in basso).
-// Con una sola camera di lato la profondità è STIMATA dal modello. Il salto (spostamento verticale) viene dall'anca 2D in cm.
-// Trascina = ruota; doppio tocco = torna alla vista iniziale.
 const TA_Z = 1.2; // i grafici si disegnano ingranditi del 20%: testi leggibili con l'iPad sul supporto
 const taCtx2 = c => { // canvas alla risoluzione dello schermo → [contesto, larghezza, altezza] in unità del disegno
   const k = (window.devicePixelRatio || 1) * TA_Z, W = c.clientWidth / TA_Z, H = c.clientHeight / TA_Z; if (!W || !H) return [];
   c.width = W * k; c.height = H * k; const g = c.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H); return [g, W, H];
 };
 const taAt = (c, e) => ((e.clientX - c.getBoundingClientRect().left) / TA_Z - c._geo.x0) / c._geo.pw; // tocco → posizione 0-1 sull'asse del tempo
-const ta3 = { yaw: -0.6, pitch: 0.2, el: null, cv: null };
+// Omino 3D con i muscoli, frame per frame (54.12, omino3d.js): un corpo intero che prende dal video gli angoli di tronco, anca, ginocchio e caviglia del lato ripreso,
+// l'altezza della punta e l'avanzamento. Con una sola camera di lato il resto NON è misurato: a due gambe l'altra gamba copia quella ripresa, a una gamba quella libera viene
+// dai punti 3D del modello, le mani stanno sui fianchi (nel CMJ braccia libere il braccio ripreso muove tutti e due).
+// Colori = muscoli del salto, più vivi quando il muscolo è accorciato dalla posizione: non è un'attivazione misurata.
+// Trascina = ruota; doppio tocco = torna alla vista iniziale.
+const ta3 = { yaw: 0, pitch: 0.12, cv: null, mod: null, om: null, err: null, P: null };
+const TA3_MUS = { DJ: { quad: 1, polp: 1, glut: .5 }, DJ1: { quad: 1, polp: 1, glut: .5 }, RJ: { polp: 1, quad: .5 } }, TA3_NOMI = { quad: "Quadricipiti", glut: "Glutei", fem: "Femorali", polp: "Polpacci" };
+const ta3Mus = tipo => TA3_MUS[tipo] || { quad: 1, glut: 1, fem: .5, polp: .5 };
+const ta3Nota = tipo => `Mosso dagli angoli del lato ripreso. ${unaGamba(tipo) ? "Gamba libera stimata" : "Altra gamba copiata"}, ${tipo === "CMJBL" ? "braccia dal lato ripreso" : "braccia non misurate"}. Colori = muscoli del salto, non attivazione misurata.`;
+function ta3Carica() { // three.js e omino si caricano solo quando si apre un report
+  return ta3.mod ||= import(new URL(`./omino3d.js?v=${BUILD}`, import.meta.url).href).then(m => { ta3.om = new m.Omino(); ta3.m = m; ta3.err = null; }).catch(e => { ta3.mod = null; ta3.err = e; console.warn("omino 3D", e); });
+}
+function ta3Pose(prova) { // una posa per ogni frame, calcolate una volta sola per prova
+  const a = prova.ana, key = [a.cmPx, prova.tibia_cm, prova.femore_cm, prova.tipo].join();
+  if (ta3.P?.a === a && ta3.P.key === key) return ta3.P;
+  const R = a.rows, G = 180 / Math.PI, cm = a.cmPx || 0.3, uno = unaGamba(prova.tipo), dj = conCon(prova.tipo), M = ta3.m, first = R.slice(0, Math.round(0.5 * a.fps));
+  const gT = dj ? taSuolo(a, R.map(r => r.ty)) : taMed(first.map(r => r.ty)), gH = dj ? taSuolo(a, R.map(taTallone)) : taMed(first.map(taTallone));
+  const gamba = prova.tibia_cm ? prova.tibia_cm + (prova.femore_cm || prova.tibia_cm * M.GAMBA / 0.4107 - prova.tibia_cm) : 100 * M.GAMBA, f = M.GAMBA / gamba; // metri della figura per ogni cm dell'atleta
+  const dir = (taMed(R.map(r => r.p?.[4] && r.p[5] ? r.p[5][0] - r.p[4][0] : null)) ?? 1) < 0 ? -1 : 1, rif = dir > 0 ? "R" : "L"; // guarda a destra nel video = si vede la sua gamba destra
+  const ult = {}, val = (k, v, d) => v == null ? ult[k] ?? d : ult[k] = v, up = (g, y) => y == null || g == null ? null : (g - y) * cm; // dato mancante = resta l'ultimo
+  const terra = up(gT, 0) == null ? [] : R.filter(r => up(gT, r.ty) < 1.5 && r.ty != null && taTallone(r) != null && up(gH, taTallone(r)) < 1.5);
+  const cosc = r => r.h == null || r.tr == null ? null : 180 - r.h - r.tr, pianta = r => cosc(r) == null || r.k == null || r.a == null ? null : r.a - 90 - cosc(r) + 180 - r.k; // malleolo → punta sotto l'orizzontale
+  const b0 = taMed(terra.map(pianta)) ?? M.PIEDE0, x0 = taMed(first.map(r => (r.p?.[5] || r.p?.[1])?.[0])) ?? 0, hy0 = taMed(first.map(r => r.hy));
+  const pie = taSmooth(taHampel(R.map(pianta), 3, 6)); // un fotogramma sbagliato non fa scattare il piede
+  const O = R.map((r, i) => {
+    const tr = val("tr", r.tr, 5), cos = val("cos", cosc(r), 0), gin = val("k", r.k, 175), tU = up(gT, r.ty), hU = up(gH, taTallone(r));
+    const su = Math.max(0, val("su", tU ?? up(hy0, r.hy), 0)), q = pie[i], piatto = tU == null || hU == null || tU > 2.5 ? 1 : Math.max(0, Math.min(1, (hU - 0.8) / 1.7)); // tutto il piede a terra = pianta parallela al suolo
+    const C = { cos, gin, pie: Math.max(-35, Math.min(75, val("pie", q == null ? null : (q - b0) * piatto, 0))) }; let L = C;
+    if (uno) { // gamba libera: dai punti 3D del modello (anca, ginocchio, caviglia, tallone, punta)
+      const w = r.w, d = (i, j) => [(w[3 * j] - w[3 * i]) * dir, w[3 * j + 1] - w[3 * i + 1]], av = v => Math.atan2(v[0], v[1]) * G;
+      if (w) { const t = av(d(5, 6)), s = av(d(6, 7)), p = d(8, 9); ult.lib = { cos: t, gin: 180 - Math.max(0, Math.min(150, t - s)), pie: Math.max(-35, Math.min(75, Math.atan2(p[1], p[0]) * G)) }; }
+      L = ult.lib || C;
+    }
+    let br = null;
+    if (prova.tipo === "CMJBL") { if (r.b) { const g = v => ((v + 90) % 360 + 360) % 360 - 90, o = g(Math.atan2(r.b[0] * dir, r.b[1]) * G), e = g(Math.atan2(r.b[2] * dir, r.b[3]) * G); ult.br = [o, Math.max(-90, Math.min(145, ((e - o + 180) % 360 + 360) % 360 - 180))]; } br = ult.br || [5, 15]; }
+    return { tr, L: rif === "L" ? C : L, R: rif === "R" ? C : L, su: su * f, z: (val("x", (r.p?.[5] || r.p?.[1])?.[0], x0) - x0) * dir * cm * f, br, rif };
+  });
+  let alto = 0, z0 = 9, z1 = -9; for (const o of O) { const q = M.ingombro(o); alto = Math.max(alto, q.alto); z0 = Math.min(z0, q.z0); z1 = Math.max(z1, q.z1); } // inquadratura fissa su tutto il salto
+  return ta3.P = { a, key, O, gT, dir, rif: uno ? rif : "", ing: { y: (alto - .06) / 2, z: (z0 + z1) / 2, alto: alto + .22, largo: Math.max(.9, z1 - z0 + .2) } };
+}
 function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF) invece che nel riquadro
-  const box = document.getElementById("ta3d"), a = taCur?.ana; if (!box || !a) return;
+  const box = document.getElementById("ta3d"), a = taCur?.ana; if (!box || !a?.rows) return;
   if (!out && !ta3.cv) {
     box.innerHTML = '<canvas id="ta3dCv"></canvas>'; ta3.cv = box.firstChild;
     let drag = null;
     ta3.cv.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY, ta3.yaw, ta3.pitch]; ta3.cv.setPointerCapture(e.pointerId); });
-    ta3.cv.addEventListener("pointermove", e => { if (!drag) return; ta3.yaw = drag[2] + (e.clientX - drag[0]) * 0.01; ta3.pitch = Math.max(-0.2, Math.min(1.3, drag[3] + (e.clientY - drag[1]) * 0.01)); ta3dDraw(); });
+    ta3.cv.addEventListener("pointermove", e => { if (!drag) return; ta3.yaw = drag[2] + (e.clientX - drag[0]) * 0.01; ta3.pitch = Math.max(-0.05, Math.min(1.3, drag[3] + (e.clientY - drag[1]) * 0.01)); if (!ta3.raf) ta3.raf = requestAnimationFrame(() => { ta3.raf = 0; ta3dDraw(); }); });
     ta3.cv.addEventListener("pointerup", () => drag = null); ta3.cv.addEventListener("pointercancel", () => drag = null);
-    ta3.cv.addEventListener("dblclick", () => { ta3.yaw = -0.6; ta3.pitch = 0.2; ta3dDraw(); });
+    ta3.cv.addEventListener("dblclick", () => { ta3.yaw = 0; ta3.pitch = 0.12; ta3dDraw(); });
   }
   const c = out ? out.c : ta3.cv, dpr = out ? out.k : (window.devicePixelRatio || 1) * TA_Z, W = out ? out.W : box.clientWidth / TA_Z, H = out ? out.H : box.clientHeight / TA_Z;
   if (!W || !H) return;
-  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = W * dpr; c.height = H * dpr; }
+  const pw = Math.round(W * dpr), ph = Math.round(H * dpr); if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
-  if (!out) { font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Gamba 3D", 14, 12); }
-  const R = a.rows, n = R.length;
-  if (!R.some(r => r.w)) { font(12); g.fillStyle = "#8b8d94"; g.textAlign = "center"; g.fillText("Punti 3D non disponibili per questa prova", W / 2, H / 2); return; }
-  // spostamento del corpo: anca 2D (px video) → metri con la scala della tibia
-  const m = (a.cmPx || 0.3) / 100, i0 = R.findIndex(r => r.w && r.hy != null && r.p?.[1]);
-  const ref = R[Math.max(0, i0)], hy0 = ref.hy, hx0 = ref.p?.[1]?.[0] ?? 0;
-  // stessa scala del video: la tibia 3D del modello viene portata alla tibia misurata dell'atleta
-  const wTib = taMed(R.filter(r => r.w).map(r => Math.hypot(r.w[3] - r.w[6], r.w[4] - r.w[7], r.w[5] - r.w[8])));
-  const ks = taCur.tibia_cm && wTib ? taCur.tibia_cm / 100 / wTib : 1;
-  const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), dj = conCon(taCur.tipo),
-    gT = dj ? taSuolo(a, R.map(q => q.ty)) : taMed(first.map(q => q.ty)), gH = dj ? taSuolo(a, R.map(taTallone)) : taMed(first.map(taTallone));
-  let floorY = null;
-  // piede a misura fissa (53.2): lunghezze tallone e pianta = mediana della prova; direzione dal video (lato camera), lisciata ±2 frame
-  const RI = new Map(R.map((r, i) => [r, i])), d3 = (w, i, j) => Math.hypot(w[3 * i] - w[3 * j], w[3 * i + 1] - w[3 * j + 1], w[3 * i + 2] - w[3 * j + 2]);
-  const WR = R.filter(r => r.w), FL = [[2, 3], [3, 4], [7, 8], [8, 9]].map(([i, j]) => (taMed(WR.map(r => d3(r.w, i, j))) || 0.05) * ks);
-  const un = v => { const n = Math.hypot(...v); return n ? v.map(x => x / n) : null; };
-  const raw2 = R.map(r => { const p = r.p; return p?.[3] && p[4] && p[5] ? [un([p[4][0] - p[3][0], p[4][1] - p[3][1]]), un([p[5][0] - p[4][0], p[5][1] - p[4][1]])] : null; });
-  const F2 = raw2.map((_, i) => { const acc = [[0, 0], [0, 0]]; let n = 0; for (let j = i - 2; j <= i + 2; j++) { const q = raw2[j]; if (!q?.[0] || !q[1]) continue; n++; for (const k of [0, 1]) { acc[k][0] += q[k][0]; acc[k][1] += q[k][1]; } } return n ? acc.map(un) : null; });
-  const footFix = (P, i) => {
-    for (const [an, he, to, L0, L1, cam] of [[2, 3, 4, FL[0], FL[1], true], [7, 8, 9, FL[2], FL[3], false]]) {
-      const mh = un([0, 1, 2].map(k => P[he][k] - P[an][k])), mt = un([0, 1, 2].map(k => P[to][k] - P[he][k])); if (!mh || !mt) continue;
-      let dh = mh, dt = mt; const f = cam ? F2[i] : null;
-      if (f) { const zh = Math.max(-.5, Math.min(.5, mh[2])), zt = Math.max(-.5, Math.min(.5, mt[2])), sh = Math.sqrt(1 - zh * zh), st = Math.sqrt(1 - zt * zt); dh = [f[0][0] * sh, f[0][1] * sh, zh]; dt = [f[1][0] * st, f[1][1] * st, zt]; }
-      P[he] = P[an].map((v, k) => v + L0 * dh[k]); P[to] = P[he].map((v, k) => v + L1 * dt[k]); P[to]._d = dt; P[to]._L = L1;
-    }
-  };
-  const pose = r => {
-    if (!r?.w) return null;
-    const dy = r.hy != null ? (r.hy - hy0) * m : 0, dx = r.p?.[1] ? (r.p[1][0] - hx0) * m : 0;
-    const P = Array.from({ length: 10 }, (_, j) => [r.w[3 * j] * ks + dx, r.w[3 * j + 1] * ks + dy, r.w[3 * j + 2] * ks]);
-    footFix(P, RI.get(r));
-    if (floorY != null) { // appoggio (53.0): tallone e punta a terra = pianta parallela al suolo; solo punta a terra = ruota sulle dita; mai sotto il suolo
-      if (r.g && r.ty != null && gT != null) { const d = floorY - Math.max(0, gT - r.ty) * cmx / 100 - P[4][1]; for (const q of P) q[1] += d; } // piede seguito: la gamba poggia sulla punta, alla sua altezza vera
-      const tUp = r.ty != null && gT != null ? (gT - r.ty) * cmx : 99, hT = taTallone(r), hUp = hT != null && gH != null ? (gH - hT) * cmx : 99;
-      for (const [he, to] of unaGamba(taCur.tipo) ? [[3, 4]] : [[3, 4], [8, 9]]) { // una gamba: l'altro piede resta dov'è, sollevato
-        const d = P[to]._d, L = P[to]._L;
-        if (tUp < 2.5 && hUp < 2.5 && d) { // pianta a terra: tallone a terra e punta alla stessa lunghezza, parallela al suolo
-          P[he][1] = floorY; const h = un([d[0], 0, d[2]]) || [1, 0, 0]; P[to] = [P[he][0] + L * h[0], floorY, P[he][2] + L * h[2]];
-        } else if (tUp < 2.5) P[to][1] = floorY;
-        for (const j of [he, to, he - 1]) P[j][1] = Math.min(P[j][1], floorY);
-      }
-    }
-    return P;
-  };
-  // suolo = punto più basso dei piedi nei primi 0,3 s; centro inquadratura = metà gamba all'inizio (fisso)
-  const giu = (y, g) => y != null && g != null && Math.abs(g - y) * cmx < 2.5; // drop jump: fotogrammi con tutto il piede sulle pedane
-  const P0 = (dj ? R.filter(r => giu(r.ty, gT) && giu(taTallone(r), gH)).slice(-Math.round(0.3 * a.fps)) : R.slice(Math.max(0, i0), Math.max(0, i0) + Math.round(0.3 * a.fps))).map(pose).filter(Boolean);
-  floorY = taMed(P0.map(P => Math.max(P[3][1], P[4][1], ...(unaGamba(taCur.tipo) ? [] : [P[8][1], P[9][1]])))) ?? 0.9;
-  const cx0 = taMed(P0.map(P => (P[0][0] + P[3][0]) / 2)) ?? 0, cz0 = taMed(P0.map(P => P[0][2])) ?? 0;
-  // inquadratura fissa che contiene tutto il salto: dall'anca più alta al suolo
-  let top = floorY - 0.9; for (const r of R) { const Pq = pose(r); if (Pq) top = Math.min(top, Pq[0][1], Pq[5][1]); }
-  const span = floorY - top + 0.25, cy0 = (floorY + top) / 2;
-  const cy = Math.cos(ta3.yaw), sy = Math.sin(ta3.yaw), cp = Math.cos(ta3.pitch), sp = Math.sin(ta3.pitch), D = 3.2, f = (H - 70) * D / span;
-  const proj = ([x, y, z]) => {
-    x -= cx0; y -= cy0; z -= cz0;
-    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
-    const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
-    const k = f / (D + z2); return [W * (out ? 0.4 : 0.5) + x1 * k, H * 0.5 + 4 + y2 * k, z2]; // nel PDF a sinistra: le scritte non coprono il ginocchio
-  };
-  // pavimento: griglia tratteggiata leggera
-  g.lineWidth = 1; g.strokeStyle = "rgba(255,255,255,.07)"; g.setLineDash([2, 4]);
-  for (let t = -0.6; t <= 0.61; t += 0.2) {
-    let A = proj([cx0 + t, floorY, cz0 - 0.6]), B = proj([cx0 + t, floorY, cz0 + 0.6]); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke();
-    A = proj([cx0 - 0.6, floorY, cz0 + t]); B = proj([cx0 + 0.6, floorY, cz0 + t]); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke();
-  }
-  g.setLineDash([]);
-  const P = pose(R[taIdx]) || pose(R[R.findLastIndex((r, i) => i < taIdx && r.w)]);
-  if (!P) return;
-  // ombra a terra (si stringe quando il piede si alza)
-  const feet = [P[3], P[4], P[8], P[9]], lift = Math.max(0, floorY - Math.max(...feet.map(q => q[1])));
-  const sc = proj([(P[3][0] + P[4][0]) / 2, floorY, (P[3][2] + P[4][2] + P[8][2] + P[9][2]) / 4]);
-  g.fillStyle = `rgba(0,0,0,${Math.max(0.15, 0.45 - lift)})`; g.beginPath(); g.ellipse(sc[0], sc[1], Math.max(14, 40 - lift * 60), Math.max(4, 10 - lift * 15), 0, 0, 2 * Math.PI); g.fill();
-  const Q = P.map(proj);
-  const seg = (i, j, col, w, glow) => { g.strokeStyle = col; g.lineWidth = w; g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 7 : 0; g.beginPath(); g.moveTo(Q[i][0], Q[i][1]); g.lineTo(Q[j][0], Q[j][1]); g.stroke(); g.shadowBlur = 0; };
-  g.lineCap = g.lineJoin = "round";
-  // piede = segmento malleolo → punta (53.3); il tallone resta solo nel calcolo dell'appoggio
-  const legO = () => { for (const [i, j] of [[5, 6], [6, 7], [7, 9]]) seg(i, j, "rgba(160,163,172,.55)", 1.6); };
-  const legC = () => { seg(0, 1, C_THIGH, 2.8, "#0a84ff90"); seg(1, 2, C_SHANK, 2.8, "#64d2ff80"); seg(2, 4, C_FOOT, 2); };
-  const otherBehind = (Q[5][2] + Q[6][2]) / 2 > (Q[0][2] + Q[1][2]) / 2;
-  if (otherBehind) legO();
-  seg(0, 5, "rgba(255,255,255,.35)", 1.4); // bacino
-  legC();
-  if (!otherBehind) legO();
-  for (const [i, c] of [[0, C_THIGH], [1, C_KNEE], [2, C_SHANK]]) joint(g, Q[i], i === 1 ? 4 : 3.2, c);
-  // pillole angoli accanto alle articolazioni
-  const r = R[taIdx], pill = (q, txt, col) => {
-    font(11, 500); const tw = g.measureText(txt).width + 14, x = Math.min(W - tw - 6, q[0] + 12), y = q[1] - 9;
+  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`, dice = s => { font(12); g.fillStyle = "#8b8d94"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, W / 2, H / 2); };
+  if (!ta3.om) { dice(ta3.err ? "Omino 3D non disponibile" : "Carico l'omino 3D…"); if (!ta3.err && !out) ta3Carica().then(() => { if (taOpen && taCur?.ana) ta3dDraw(); }); return; }
+  const P = ta3Pose(taCur), o = P.O[taIdx], mus = ta3Mus(taCur.tipo); if (!o) return;
+  ta3.om.muscoli(mus, P.rif);
+  const q = ta3.om.disegna(o, P.ing, { az: -P.dir * 1.05 - ta3.yaw, el: ta3.pitch }, pw, ph); // di tre quarti, dal lato della camera
+  if (!q) return dice("Omino 3D in pausa: riapri la prova");
+  g.drawImage(ta3.om.cv, 0, 0, W, H);
+  // pillole accanto alle articolazioni (nel PDF gli angoli sono già scritti sotto)
+  const r = a.rows[taIdx], XY = p => [p[0] * W, p[1] * H], lx = P.dir > 0 ? 26 : -26, pill = (p, txt, col) => {
+    font(11, 500); const tw = g.measureText(txt).width + 20, x = Math.max(6, Math.min(W - tw - 6, p[0] + lx - (lx < 0 ? tw : 0))), y = Math.max(6, Math.min(H - (out ? 24 : 46), p[1] - 9));
     g.fillStyle = "rgba(20,21,24,.85)"; g.beginPath(); g.roundRect(x, y, tw, 18, 9); g.fill();
     g.fillStyle = col; g.beginPath(); g.arc(x + 7, y + 9, 3, 0, 2 * Math.PI); g.fill();
     g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(txt, x + 13, y + 9.5);
   };
-  if (r.k != null) pill(Q[1], `gin ${Math.round(r.k)}°`, "#ffd60a");
-  if (r.a != null) pill(Q[2], `cav ${Math.round(r.a)}°`, "#64d2ff");
-  const g0 = gT, up = r.ty != null && g0 != null ? (g0 - r.ty) * (a.cmPx || 0.3) : null;
-  if (up != null && up >= 2.5) pill([sc[0], sc[1] + 18], `punta su ${Math.round(up)} cm`, "#ff375f");
+  if (r.k != null && !out) pill(XY(q.gin), `gin ${Math.round(r.k)}°`, "#ffd60a");
+  if (r.a != null && !out) pill(XY(q.cav), `cav ${Math.round(r.a)}°`, "#64d2ff");
+  const su = r.ty != null && P.gT != null ? (P.gT - r.ty) * (a.cmPx || 0.3) : null;
+  if (su != null && su >= 2.5) { const p = XY(q.punta); pill([p[0], p[1] + 20], `punta su ${Math.round(su)} cm`, "#ff375f"); }
   if (out) return;
-  font(10); g.fillStyle = "#6e7079"; g.textAlign = "left"; g.textBaseline = "bottom";
-  g.fillText(W > 330 ? "Trascina per ruotare, due tocchi per tornare · profondità stimata" : "Trascina per ruotare · profondità stimata", 14, H - 10);
+  font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Omino 3D", 14, 12);
+  font(11); let y = 34; for (const k in mus) { g.fillStyle = ta3.m.COL[k]; g.beginPath(); g.arc(18, y + 6, 3.5, 0, 2 * Math.PI); g.fill(); g.fillStyle = "#c9cad0"; g.fillText(TA3_NOMI[k], 28, y); y += 17; }
+  font(10); g.fillStyle = "#8b8d94"; g.textBaseline = "bottom";
+  g.fillText("Trascina per ruotare, due tocchi per tornare", 14, H - 10);
 }
 // Grafico ginocchio e caviglia frame per frame (stile del trocantere): tratteggi = eventi, linea bianca e pallini = frame mostrato. Tocco = vai a quel frame.
 const taChartEl = document.getElementById("taChart");
@@ -3078,7 +3043,7 @@ document.getElementById("taEv").addEventListener("click", async e => {
   taSel = b.dataset.k; const i = taCur.ana.ev[taSel];
   if (i != null) await taGo(i); else taRenderEv();
 });
-// Play vero del video (1×, ½×, ¼×): il frame mostrato arriva dal video (mediaTime) e muove grafici, cursori e (52.8) la gamba 3D.
+// Play vero del video (1×, ½×, ¼×): il frame mostrato arriva dal video (mediaTime) e muove grafici, cursori e l'omino 3D.
 let taPlaying = false, taRate = 1;
 function taStop(align) {
   if (!taPlaying) return;
@@ -3175,7 +3140,7 @@ function pdfBuild(pages) { // pages: [{jpg: Uint8Array, w, h}] → Blob PDF (un'
 }
 async function taPdf() {
   const p = taCur, a = p?.ana; if (!a?.res || !taVid) return;
-  taStop(); const keep = taIdx, R = a.rows, ev = a.ev, r = a.res;
+  taStop(); await ta3Carica(); const keep = taIdx, R = a.rows, ev = a.ev, r = a.res;
   const PW = 1240, PH = 1754, M = 60;
   const page = () => { const c = document.createElement("canvas"); c.width = PW; c.height = PH; const g = c.getContext("2d"); g.fillStyle = "#0f1013"; g.fillRect(0, 0, PW, PH); return [c, g]; };
   const font = (g, px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
@@ -3191,7 +3156,7 @@ async function taPdf() {
   for (const [l, i] of seq) {
     await taGo(i);
     const v = document.createElement("canvas"); v.width = taCanvas.width; v.height = taCanvas.height; v.getContext("2d").drawImage(taCanvas, 0, 0);
-    const d3 = document.createElement("canvas"); ta3dDraw({ c: d3, W: slotW / 1.4, H: 250 / 1.4, k: 2.8 }); // gamba 3D disegnata apposta per lo spazio del PDF
+    const d3 = document.createElement("canvas"); ta3dDraw({ c: d3, W: slotW / 1.4, H: 250 / 1.4, k: 2.8 }); // omino 3D disegnato apposta per lo spazio del PDF
     shots.push({ l, i, v, d3 });
   }
   // ritaglio uguale per tutti i fotogrammi: atleta (spalla→punta) di tutta la sequenza, con margine
@@ -3246,7 +3211,7 @@ async function taPdf() {
   let y = ky + kh + 30;
   if (a.warn) { g1.fillStyle = "#fff6e5"; g1.beginPath(); g1.roundRect(M, y, PW - 2 * M, 48, 14); g1.fill(); txt(g1, a.warn, M + 20, y + 31, 17, "#b45309", 500); y += 70; }
   // sequenza
-  section(g1, "Sequenza del salto", "video e gamba 3D negli istanti chiave", y + 34); y += 58;
+  section(g1, "Sequenza del salto", "video e omino 3D negli istanti chiave", y + 34); y += 58;
   shots.forEach((s, j) => {
     const x = M + j * (slotW + 16);
     g1.save(); g1.beginPath(); g1.roundRect(x, y, slotW, vh, 16); g1.clip(); g1.fillStyle = "#000"; g1.fillRect(x, y, slotW, vh);
@@ -3283,7 +3248,7 @@ async function taPdf() {
     ["Scala", `Centimetri dalla tibia dell'atleta${p.misura === "pedane" ? ", misurata con le pedane VALD" : ""}. Frame non affidabili scartati e stimati.`],
     dj ? ["Contatto", "Tempo di contatto e RSI non sono nel report: a 60 fps il video non basta, si leggono dalle pedane."] : ["Spinta", conAng(p.tipo) ? "Da quando l'anca inizia a salire allo stacco: non è il contraction time della pedana." : "Da quando il ginocchio inizia a piegarsi allo stacco. Il contraction time di riferimento resta quello della pedana."],
     ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
-    ["Gamba 3D", "Profondità stimata con una sola camera. Piede = malleolo → punta, appoggiato quando la punta tocca il suolo."],
+    ["Omino 3D", ta3Nota(p.tipo)],
   ];
   note.forEach(([h, s], k) => { const w = (PW - 2 * M - 40) / 3, x = M + (k % 3) * (w + 20), yy = y2 + Math.floor(k / 3) * 128;
     softc(g2, x, yy, w, 114, 14); caps(g2, h, x + 20, yy + 30, 12, RED);
