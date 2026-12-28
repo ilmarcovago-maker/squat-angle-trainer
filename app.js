@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.12";
+const BUILD = "54.13";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1906,7 +1906,7 @@ function tsFig() {
   const key = [t, testCfg.ang, testCfg.lato, hb, W, H, k].join(); if (c._key === key) return;
   const M = ta3.m, om = ta3.om, sx = testCfg.lato === "SX", o = tsPosa(t, testCfg.ang), p = sx ? { ...o, L: o.R, R: o.L, rif: "L" } : o; if (o.L === o.R) p.L = p.R;
   const h = hb ? hb / 100 : .055, q = M.ingombro(p), alto = Math.max(1.75, q.alto) + h, z0 = Math.min(q.z0, hb ? -.4 : -.3), z1 = Math.max(q.z1, hb ? .62 : .3);
-  om.muscoli(ta3Mus(t), unaGamba(t) ? p.rif : ""); om.attrezzi(hb || 0);
+  om.muscoli(ta3Mus(t), unaGamba(t) ? p.rif : ""); om.attrezzi(hb || 0); om.griglia.visible = om.luce.visible = true;
   const pw = Math.round(W * k), ph = Math.round(H * k), s = om.disegna(p, { y: alto / 2 - h, z: (z0 + z1) / 2, alto: alto + .24, largo: z1 - z0 + .5 }, { az: sx ? 1.15 : -1.15, el: .1 }, pw, ph);
   if (!s) return tratto();
   c.width = pw; c.height = ph; c._key = key; const g = c.getContext("2d"); g.drawImage(om.cv, 0, 0); g.setTransform(k, 0, 0, k, 0, 0); g.lineCap = g.lineJoin = "round";
@@ -2062,10 +2062,10 @@ function tlEsito(ok, txt) {
 }
 
 // Catena spalla-anca-ginocchio-malleolo-punta con i colori C_* (dal vivo e nel report)
-function drawChain(g, P, u) {
+function drawChain(g, P, u, C = [C_FOOT, C_THIGH, C_SHANK, C_FOOT, C_KNEE]) { // C = tronco, coscia, tibia, piede, ginocchio
   g.save();
-  [C_FOOT, C_THIGH, C_SHANK, C_FOOT].forEach((c, i) => { if (P[i] && P[i + 1]) strokeLine(g, [P[i], P[i + 1]], c, (i === 1 || i === 2 ? 3.4 : 2.4) * u); });
-  P.forEach((p, i) => { if (p) joint(g, p, (i === 2 ? 5.4 : 4.2) * u, [C_FOOT, C_THIGH, C_KNEE, C_SHANK, C_FOOT][i]); });
+  C.slice(0, 4).forEach((c, i) => { if (P[i] && P[i + 1]) strokeLine(g, [P[i], P[i + 1]], c, (i === 1 || i === 2 ? 3.4 : 2.4) * u); });
+  P.forEach((p, i) => { if (p) joint(g, p, (i === 2 ? 5.4 : 4.2) * u, [C[0], C[1], C[4], C[2], C[3]][i]); });
   g.restore();
 }
 function testFrame(lm, t) {
@@ -2260,7 +2260,7 @@ async function taApri(v, url) { // carica il file e aspetta che sia leggibile
 async function taVideo(prova) {
   if (taUrl) URL.revokeObjectURL(taUrl);
   if (!taVid) { taVid = taNuovoVideo();
-    taVid.addEventListener("ended", () => { taPlaying = false; document.getElementById("taPlay").textContent = "Play"; }); }
+    taVid.addEventListener("ended", () => { taPlaying = false; taPlayUi(); }); }
   taUrl = URL.createObjectURL(prova.video); await taApri(taVid, taUrl);
   taCanvas.width = taVid.videoWidth; taCanvas.height = taVid.videoHeight;
 }
@@ -2657,23 +2657,28 @@ function taSagoma(S, q) {
   const c = Math.cos(q[2]), s = Math.sin(q[2]), [hx, hy] = S.h;
   return S.P.map(([x, y, b]) => { const g = -q[3] * b * S.dir, k = Math.cos(g), z = Math.sin(g), X = hx + k * (x - hx) - z * (y - hy), Y = hy + z * (x - hx) + k * (y - hy); return [q[0] + c * X - s * Y, q[1] + s * X + c * Y]; });
 }
+function taBarra() { // fasi del salto colorate sulla barra del tempo, centrate sul cursore di 24 px
+  const n = Math.max(1, taCur.ana.rows.length - 1), x = i => `calc(12px + ${(i / n).toFixed(4)} * (100% - 24px))`, C = { Volo: "#e30613" };
+  const s = taFasi(taCur.ana, taCur.tipo).map(([k, i, j]) => `linear-gradient(90deg, transparent ${x(i)}, ${C[k] || "rgba(255,255,255,.55)"} ${x(i)}, ${C[k] || "rgba(255,255,255,.55)"} calc(${x(j)} - 2px), transparent calc(${x(j)} - 2px))`).join(", ") || "none";
+  if (taSlider._s !== s) { taSlider._s = s; taSlider.style.setProperty("--fasi", s); }
+}
 function taDraw() {
   const R = taCur.ana.rows[taIdx], S = taCur.ana.sag, u = taCanvas.height / 660;
   taCtx.drawImage(taVid, 0, 0, taCanvas.width, taCanvas.height);
   if (S && R?.q) strokeLine(taCtx, taSagoma(S, R.q), C_OK, 1.2 * u);
-  if (R?.p) drawChain(taCtx, [R.p[0], R.p[1], R.p[2], R.m || R.p[3], R.p[5]], u); // piede = malleolo → punta (53.3), niente tallone
+  if (R?.p) drawChain(taCtx, [R.p[0], R.p[1], R.p[2], R.m || R.p[3], R.p[5]], u, [C_FOOT, TA_SCURO.k, TA_SCURO.a, C_FOOT, TA_SCURO.k]); // piede = malleolo → punta (53.3), niente tallone
   const ev = evDi(taCur.tipo).find(([k]) => taCur.ana.ev[k] === taIdx);
   const f = v => v == null ? "--" : Math.round(v) + "°";
   const chip = (l, v, c = "") => `<span class="${c}"><small>${l}</small>${v}</span>`;
   document.getElementById("taTime").innerHTML = chip("frame", `${taIdx + 1} / ${taCur.ana.rows.length}`) + chip("tempo", R.t.toFixed(3).replace(".", ",") + " s") +
-    chip("ginocchio", f(R.k)) + chip("anca", f(R.h)) + chip("caviglia", f(R.a)) + chip("tronco", f(R.tr)) + (ev ? chip("evento", ev[1], "ev") : "") + (R.x ? chip("punti", "stimati", "est") : "");
-  taSlider.value = taIdx;
-  taRenderEv(); taChart(); taHip(); taPush(); ta3dDraw();
+    chip("ginocchio", f(R.k), "k") + chip("caviglia", f(R.a), "a") + chip("anca", f(R.h), "h") + chip("tronco", f(R.tr), "t") + (ev ? chip("evento", ev[1], "ev") : "") + (R.x ? chip("punti", "stimati", "est") : "");
+  taSlider.value = taIdx; taBarra();
+  taRenderEv(); taGrafico(); ta3dDraw();
 }
 document.querySelector(".taSeg").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   for (const x of document.querySelectorAll(".taSeg button")) { x.classList.toggle("on", x === b); document.getElementById(x.dataset.c).classList.toggle("hidden", x !== b); }
-  if (taCur?.ana) { taChart(); taHip(); taPush(); }
+  taGraf = b.dataset.c; $("taVals")._h = null; taGrafico();
 });
 const TA_Z = 1.2; // i grafici si disegnano ingranditi del 20%: testi leggibili con l'iPad sul supporto
 const taCtx2 = c => { // canvas alla risoluzione dello schermo → [contesto, larghezza, altezza] in unità del disegno
@@ -2751,7 +2756,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`, dice = s => { font(12); g.fillStyle = "#8b8d94"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, W / 2, H / 2); };
   if (!ta3.om) { dice(ta3.err ? "Omino 3D non disponibile" : "Carico l'omino 3D…"); if (!ta3.err && !out) ta3Carica().then(() => { if (taOpen && taCur?.ana) ta3dDraw(); }); return; }
   const P = ta3Pose(taCur), o = P.O[taIdx], mus = ta3Mus(taCur.tipo); if (!o) return;
-  ta3.om.muscoli(mus, P.rif); ta3.om.attrezzi(null);
+  ta3.om.muscoli(mus, P.rif); ta3.om.attrezzi(null); ta3.om.griglia.visible = ta3.om.luce.visible = !out; // nel PDF solo la figura, sulla testata scura
   const q = ta3.om.disegna(o, P.ing, { az: -P.dir * 1.05 - ta3.yaw, el: ta3.pitch }, pw, ph); // di tre quarti, dal lato della camera
   if (!q) return dice("Omino 3D in pausa: riapri la prova");
   g.drawImage(ta3.om.cv, 0, 0, W, H);
@@ -2762,88 +2767,86 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
     g.fillStyle = col; g.beginPath(); g.arc(x + 7, y + 9, 3, 0, 2 * Math.PI); g.fill();
     g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(txt, x + 13, y + 9.5);
   };
-  if (r.k != null && !out) pill(XY(q.gin), `gin ${Math.round(r.k)}°`, "#ffd60a");
-  if (r.a != null && !out) pill(XY(q.cav), `cav ${Math.round(r.a)}°`, "#64d2ff");
+  if (r.k != null && !out) pill(XY(q.gin), `gin ${Math.round(r.k)}°`, TA_SCURO.k);
+  if (r.a != null && !out) pill(XY(q.cav), `cav ${Math.round(r.a)}°`, TA_SCURO.a);
   const su = r.ty != null && P.gT != null ? (P.gT - r.ty) * (a.cmPx || 0.3) : null;
-  if (su != null && su >= 2.5) { const p = XY(q.punta); pill([p[0], p[1] + 20], `punta su ${Math.round(su)} cm`, "#ff375f"); }
+  if (su != null && su >= 2.5) { const p = XY(q.punta); pill([p[0], p[1] + 20], `punta su ${Math.round(su)} cm`, "#f5f5f7"); }
   if (out) return;
   font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Omino 3D", 14, 12);
   font(11); let y = 34; for (const k in mus) { g.globalAlpha = k === "polp" ? .3 + .7 * o[o.rif].polp : 1; g.fillStyle = ta3.m.COL[k]; g.beginPath(); g.arc(18, y + 6, 3.5, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1; g.fillStyle = "#c9cad0"; g.fillText(TA3_NOMI[k], 28, y); y += 17; }
   font(10); g.fillStyle = "#8b8d94"; g.textBaseline = "bottom";
   g.fillText("Trascina per ruotare, due tocchi per tornare", 14, H - 10);
 }
-// Grafico ginocchio e caviglia frame per frame (stile del trocantere): tratteggi = eventi, linea bianca e pallini = frame mostrato. Tocco = vai a quel frame.
-const taChartEl = document.getElementById("taChart");
-function taChart() {
-  const a = taCur?.ana; if (!a) return;
-  const c = taChartEl, [g, W, H] = taCtx2(c); if (!g) return;
-  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
-  const R = a.rows, n = R.length, L = 40, Rt = 16, T = 74, B = 22; // in alto: legenda, poi due righe di etichette
-  const vals = R.flatMap(r => [r.k, r.a]).filter(v => v != null);
-  if (!vals.length) return;
-  const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
-  const X = i => L + (W - L - Rt) * (n > 1 ? i / (n - 1) : 0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  c._geo = { x0: L, pw: W - L - Rt, n };
-  const SER = [["k", "#ffd60a", 0, "Ginocchio"], ["a", "#64d2ff", 6, "Caviglia (tibia / malleolo-punta)"]];
-  // titolo e legenda
-  font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Angoli", 16, 12);
-  let lx = 16 + g.measureText("Angoli").width + 22; font(11);
-  for (const [, col, , nome] of SER) { g.fillStyle = col; g.beginPath(); g.roundRect(lx, 17, 14, 4, 2); g.fill(); g.fillStyle = "#c9cad0"; g.fillText(nome, lx + 20, 13); lx += 20 + g.measureText(nome).width + 18; }
-  font(10); g.fillStyle = "#6e7079"; g.fillText("linea tenue = dato grezzo", lx + 6, 14);
-  // griglia leggera
-  g.textAlign = "right"; g.textBaseline = "middle"; font(10);
-  for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) {
-    g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1; g.setLineDash([2, 4]);
-    g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rt, Y(v)); g.stroke(); g.setLineDash([]);
-    g.fillStyle = "#6e7079"; g.fillText(v + "°", L - 8, Y(v));
-  }
-  // eventi: linea sottile + etichetta a pillola
-  font(10, 500);
-  for (const [k, l] of evDi(taCur.tipo)) {
-    const i = a.ev[k]; if (i == null) continue;
-    g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(X(i), T - 2); g.lineTo(X(i), H - B); g.stroke(); g.setLineDash([]);
-  }
-  const righe = [-99, -99]; // fine dell'ultima etichetta di ogni riga: chi non ci sta scende
-  for (const [k, l] of evDi(taCur.tipo)) {
-    const i = a.ev[k]; if (i == null) continue;
-    const tw = g.measureText(l).width + 12; let px = Math.min(W - Rt - tw, Math.max(L, X(i) - tw / 2)); const q = px > righe[0] + 4 ? 0 : 1, py = T - 40 + 18 * q; if (px < righe[q] + 4) px = Math.min(W - Rt - tw, righe[q] + 4);
-    righe[q] = px + tw;
-    g.fillStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.roundRect(px, py, tw, 16, 8); g.fill();
-    g.fillStyle = "#c9cad0"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, px + 6, py + 8.5);
-  }
-  // curve: grezzo tenue + filtrato morbido con alone
-  g.lineCap = g.lineJoin = "round";
-  for (const [key, col, ci] of SER) {
-    g.strokeStyle = col; g.globalAlpha = 0.2; g.lineWidth = 1; g.beginPath(); let p0 = false;
-    R.forEach((r, i) => { const v = r.r?.[ci]; if (v == null || v < lo || v > hi) { p0 = false; return; } p0 ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); p0 = true; });
-    g.stroke(); g.globalAlpha = 1;
-    const runs = []; let cur = [];
-    R.forEach((r, i) => { if (r[key] == null) { if (cur.length) runs.push(cur); cur = []; } else cur.push([X(i), Y(r[key])]); }); if (cur.length) runs.push(cur);
-    g.strokeStyle = col; g.lineWidth = 3; g.shadowColor = col + "80"; g.shadowBlur = 6;
-    for (const P of runs) {
-      g.beginPath(); g.moveTo(...P[0]);
-      for (let k = 1; k < P.length - 1; k++) g.quadraticCurveTo(P[k][0], P[k][1], (P[k][0] + P[k + 1][0]) / 2, (P[k][1] + P[k + 1][1]) / 2);
-      if (P.length > 1) g.lineTo(...P[P.length - 1]); g.stroke();
-    }
-    g.shadowBlur = 0;
-  }
-  // frame mostrato: linea + pallini sui valori
-  const xi = X(taIdx); g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xi, T - 2); g.lineTo(xi, H - B); g.stroke();
-  for (const [key, col] of SER) { const v = R[taIdx]?.[key]; if (v == null) continue; g.beginPath(); g.arc(xi, Y(v), 5, 0, 2 * Math.PI); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke(); }
-  // asse del tempo
-  font(10); g.fillStyle = "#6e7079"; g.textBaseline = "top";
-  g.textAlign = "left"; g.fillText("0 s", L, H - B + 6);
-  g.textAlign = "right"; g.fillText(`${R[n - 1].t.toFixed(1).replace(".", ",")} s`, W - Rt, H - B + 6);
+// Grafici del report (54.13): stessi disegni per la pagina (scuro) e per il PDF (chiaro). Colori = muscoli dell'omino: ginocchio arancio (quadricipiti), caviglia viola (polpacci), anca rosa (glutei).
+// Ogni disegno riceve [contesto, larghezza, altezza, opzioni { a, tipo, idx = frame mostrato (null = nessun cursore), th = tema }] e restituisce la geometria per i tocchi.
+const TA_SCURO = { k: "#ff8a3d", a: "#8f97ff", h: "#ff7ab8", ink: "#f5f5f7", mut: "#9a9eab", lin: "rgba(255,255,255,.07)", fascia: "rgba(255,255,255,.045)", bordo: "#14161b", rif: "rgba(255,255,255,.6)", ko: "#ff453a", alone: 1 };
+const TA_CHIARO = { k: "#f0690f", a: "#5a62ee", h: "#e23f88", ink: "#0b0c0f", mut: "#6b7280", lin: "rgba(11,12,15,.08)", fascia: "rgba(11,12,15,.045)", bordo: "#ffffff", rif: "rgba(11,12,15,.5)", ko: "#d92d20", alone: 0 };
+const taV = (v, d = 1) => v == null ? "--" : v.toFixed(d).replace(".", ",").replace("-", "−"), taGr = v => v == null ? "--" : `${Math.round(v)}°`;
+const taFont = (g, px, w = 400) => { g.font = `${w} ${px}px ${FONT}`; };
+function taFasi(a, tipo) { // [nome, da, a, ms]: con un contatto prima della spinta i ms sono solo quelli del volo (il contatto si legge dalle pedane)
+  const e = a.ev, r = a.res || {}, dj = conCon(tipo);
+  return [...(dj ? [["Appoggio", e.con, e.ini, null]] : []), ["Spinta", e.ini, e.stc, dj ? null : r.spinta_ms], ["Volo", e.stc, e.att, r.volo_ms], ["Ammort.", e.att, e.amm, dj ? null : r.ammort_ms]].filter(f => f[1] != null && f[2] > f[1]);
 }
-taChartEl.addEventListener("click", e => {
-  const a = taCur?.ana, geo = taChartEl._geo; if (!a || !geo) return;
-  const f = taAt(taChartEl, e);
-  taStop(); taGo(Math.round(Math.max(0, Math.min(1, f)) * (a.rows.length - 1)));
-});
-// Trocantere (anca): spostamento verticale nel tempo, 0 = posizione all'inizio della spinta, + = in alto.
-// Retta di regressione della salita (inizio → punto più alto) e della discesa (punto più alto → atterraggio),
-// pendenza in m/s; pallini su stacco e atterraggio; X rossa = contromovimento prima della spinta (se ≥1 cm). Tocco = vai al frame.
-const taHipEl = document.getElementById("taHip");
+function taCurva(g, P) { // curva morbida per i punti
+  g.moveTo(...P[0]); for (let k = 1; k < P.length - 1; k++) g.quadraticCurveTo(P[k][0], P[k][1], (P[k][0] + P[k + 1][0]) / 2, (P[k][1] + P[k + 1][1]) / 2);
+  if (P.length > 1) g.lineTo(...P[P.length - 1]);
+}
+function taLuce(g, P, col, y0, y1, th, w = 4) { // curva spessa con la sfumatura sotto
+  if (P.length < 2) return;
+  const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, col + (th.alone ? "4d" : "33")); gr.addColorStop(1, col + "00");
+  g.beginPath(); taCurva(g, P); g.lineTo(P[P.length - 1][0], y1); g.lineTo(P[0][0], y1); g.closePath(); g.fillStyle = gr; g.fill();
+  g.lineCap = g.lineJoin = "round"; g.strokeStyle = col; g.lineWidth = w; if (th.alone) { g.shadowColor = col + "73"; g.shadowBlur = 10; }
+  g.beginPath(); taCurva(g, P); g.stroke(); g.shadowBlur = 0;
+}
+function taPunto(g, x, y, col, th) { // punto con alone
+  g.beginPath(); g.arc(x, y, 10, 0, 2 * Math.PI); g.fillStyle = col + "40"; g.fill();
+  g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fillStyle = col; g.fill(); g.lineWidth = 2; g.strokeStyle = th.bordo; g.stroke();
+}
+function taEtich(g, t, x, y, col, th, x0, x1, px = 13) { // valore accanto al punto, sempre dentro il grafico
+  taFont(g, px, 500); const w = g.measureText(t).width, X = Math.max(x0, Math.min(x1 - w, x));
+  g.lineJoin = "round"; g.lineWidth = 4; g.strokeStyle = th.bordo; g.textAlign = "left"; g.textBaseline = "middle"; g.strokeText(t, X, y); g.fillStyle = col; g.fillText(t, X, y);
+}
+function taScala(g, x0, x1, Y, lo, hi, u, th) { // poche righe piene, numeri a sinistra
+  const s = hi - lo, p = s > 100 ? 40 : s > 45 ? 20 : 10; taFont(g, 10.5); g.textAlign = "right"; g.textBaseline = "middle"; g.lineWidth = 1;
+  for (let v = Math.ceil(lo / p) * p; v <= hi; v += p) { g.strokeStyle = th.lin; g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x1, Y(v)); g.stroke(); g.fillStyle = th.mut; g.fillText(String(v).replace("-", "−") + u, x0 - 8, Y(v)); }
+}
+function taFasce(g, F, X, y0, y1, th) { // fasi del salto come fasce, nome e durata in alto
+  for (const [n, i, j, ms] of F) {
+    const x = X(i) + 1, w = X(j) - X(i) - 2, m = x + w / 2; if (w < 2) continue;
+    g.fillStyle = th.fascia; g.beginPath(); g.roundRect(x, y0, w, y1 - y0, 8); g.fill();
+    taFont(g, 10.5, 500); g.textAlign = "center"; g.textBaseline = "middle"; const ok = g.measureText(n).width <= w + 4;
+    g.fillStyle = th.ink; g.fillText(ok ? n : n[0], m, y0 + 13); if (ms != null && ok) { taFont(g, 10.5); g.fillStyle = th.mut; g.fillText(`${ms} ms`, m, y0 + 28); }
+  }
+}
+function taCursore(g, x, y0, y1, th) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, th.rif); gr.addColorStop(1, "rgba(128,128,128,0)"); g.strokeStyle = gr; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
+function taMinMax(R, w0, w1, K) { let lo = 1e9, hi = -1e9; for (let i = w0; i <= w1; i++) for (const k of K) { const v = R[i]?.[k]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } return hi < lo ? null : [Math.floor((lo - 6) / 10) * 10, Math.ceil((hi + 6) / 10) * 10]; }
+const taTratto = (R, w0, w1, k, X, Y) => { const P = []; for (let i = w0; i <= w1; i++) if (R[i]?.[k] != null) P.push([X(i), Y(R[i][k])]); return P; };
+// Angoli: ginocchio e caviglia attorno al salto, con le fasi; sotto, la prova intera in piccolo
+function taDisAngoli(g, W, H, { a, tipo, idx, th }) {
+  const R = a.rows, n = R.length, F = taFasi(a, tipo), f = s => Math.round(s * a.fps);
+  const w0 = F.length ? Math.max(0, F[0][1] - f(0.35)) : 0, w1 = F.length ? Math.min(n - 1, F[F.length - 1][2] + f(0.4)) : n - 1;
+  const mm = taMinMax(R, w0, w1, ["k", "a"]); if (!mm) return null;
+  const mini = idx != null && F.length ? 34 : 0, L = 42, x1 = W - 12, T = 8, B = H - 22 - mini, [lo, hi] = mm, y0 = T + 42;
+  const X = i => L + (x1 - L) * (i - w0) / Math.max(1, w1 - w0), Y = v => y0 + (B - y0) * (1 - (v - lo) / (hi - lo));
+  taFasce(g, F, X, T, B, th); taScala(g, L, x1, Y, lo, hi, "°", th);
+  for (const k of ["k", "a"]) taLuce(g, taTratto(R, w0, w1, k, X, Y), th[k], y0, B, th);
+  if (idx != null && idx >= w0 && idx <= w1) {
+    const x = X(idx), v = [["k", R[idx].k], ["a", R[idx].a]].filter(q => q[1] != null); taCursore(g, x, T, B, th);
+    for (const [k, z] of v) { taPunto(g, x, Y(z), th[k], th); taEtich(g, taGr(z), x + 14 > x1 - 30 ? x - 44 : x + 14, Y(z) + (Y(z) < y0 + 14 ? 14 : -14), th[k], th, L, x1); }
+  }
+  taFont(g, 10.5); g.fillStyle = th.mut; g.textBaseline = "top"; g.textAlign = "left"; g.fillText(`${taV(R[w0].t, 2)} s`, L, B + 6); g.textAlign = "right"; g.fillText(`${taV(R[w1].t, 2)} s`, x1, B + 6);
+  if (mini) { // prova intera: tocco = vai a quel punto
+    const my = H - 26, mh = 22, mX = i => L + (x1 - L) * i / Math.max(1, n - 1), all = taMinMax(R, 0, n - 1, ["k"]) || [0, 1], mY = v => my + 3 + (mh - 6) * (1 - (v - all[0]) / (all[1] - all[0]));
+    g.fillStyle = th.fascia; g.beginPath(); g.roundRect(L, my, x1 - L, mh, 7); g.fill();
+    g.fillStyle = th.lin; g.beginPath(); g.roundRect(mX(w0), my, mX(w1) - mX(w0), mh, 7); g.fill();
+    const P = taTratto(R, 0, n - 1, "k", mX, mY); if (P.length > 1) { g.strokeStyle = th.k; g.globalAlpha = .75; g.lineWidth = 1.6; g.beginPath(); taCurva(g, P); g.stroke(); g.globalAlpha = 1; }
+    g.fillStyle = th.ink; g.beginPath(); g.roundRect(mX(idx) - 1.25, my - 2, 2.5, mh + 4, 1.25); g.fill();
+    taFont(g, 9.5); g.textAlign = "right"; g.textBaseline = "middle"; g.fillStyle = th.mut; g.fillText("tutto", L - 7, my + mh / 2);
+  }
+  return { x0: L, pw: x1 - L, w0, w1, mini: mini ? H - 32 : null, n };
+}
+// Trocantere (anca): spostamento verticale nel tempo, 0 = posizione all'inizio della spinta, + = in alto. Tratteggi = rette di regressione della salita
+// (inizio → punto più alto) e della discesa (punto più alto → atterraggio), in m/s; X rossa = contromovimento prima della spinta (se ≥1 cm).
 function taHipWin(a) { // finestra stretta: inizio −0,1 s … atterraggio +0,15 s
   const R = a.rows, e = a.ev, n = R.length, f = s => Math.round(s * a.fps);
   const i0 = e.con ?? e.ini ?? (e.stc != null ? e.stc - f(0.3) : 0), i1 = e.att != null ? e.att + f(0.15) : (e.amm ?? n - 1);
@@ -2865,96 +2868,46 @@ function taFit(pts) { // retta ai minimi quadrati: y = q + p·x
   if (!den) return null;
   const p = (k * sxy - sx * sy) / den; return { p, q: (sy - p * sx) / k };
 }
-function taHip() {
-  const a = taCur?.ana; if (!a) return;
-  const c = taHipEl, [g, W, H] = taCtx2(c); if (!g) return;
-  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
-  const R = a.rows, e = a.ev, s = a.cmPx, cmj = !conAng(taCur.tipo) && !conCon(taCur.tipo), cmv = cmj ? null : taCm(a);
+function taAnca(a, tipo) { // curva, rette e valori del trocantere
+  const R = a.rows, e = a.ev, s = a.cmPx, cmj = !conAng(tipo) && !conCon(tipo), cmv = cmj ? null : taCm(a);
   const ib = e.ini != null && e.stc != null ? taBasso(R, e.ini, e.stc) : e.ini ?? e.stc; // da qui l'anca sale (nel CMJ all'inizio si è ancora in piedi)
   let [w0, w1] = taHipWin(a); if (cmv && cmv.cm >= 1) w0 = Math.max(0, Math.min(w0, cmv.at - 3));
-  const ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null;
-  font(12); g.textBaseline = "top";
-  if (!s || ref == null) { g.fillStyle = "#8b8d94"; g.fillText("Trocantere: servono inizio o stacco", 16, 16); return; }
+  const ref = e.ini != null ? R[e.ini].hy : e.stc != null ? R[e.stc].hy : null; if (!s || ref == null) return null;
   const d = i => R[i]?.hy == null ? null : (ref - R[i].hy) * s; // cm
   const pts = []; for (let i = w0; i <= w1; i++) { const v = d(i); if (v != null) pts.push([i, v]); }
-  if (pts.length < 2) return;
-  // area del grafico stretta (tempo compresso) + colonna dei valori a destra
-  const side = W > 560 ? 190 : 0, L = 40, T = 40, B = 26, pw = Math.min(W - L - 16 - side, 340), x0 = L + Math.max(0, (W - side - L - 16 - pw) / 2);
-  const ys = pts.map(p => p[1]), lo = Math.floor((Math.min(...ys) - 3) / 10) * 10, hi = Math.ceil((Math.max(...ys) + 5) / 10) * 10;
-  const X = i => x0 + pw * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  c._geo = { x0, pw, w0, w1 };
-  font(13, 500); g.fillStyle = "#f2f2f7"; g.textAlign = "left"; g.fillText("Trocantere", 16, 12);
-  font(11); g.fillStyle = "#8b8d94"; g.fillText("spostamento verticale · cm", 16 + g.measureText("Trocantere ").width + 30, 14);
-  // griglia leggera
-  g.textAlign = "right"; g.textBaseline = "middle"; font(10);
-  for (let v = lo; v <= hi; v += (hi - lo > 60 ? 20 : 10)) {
-    g.strokeStyle = v === 0 ? "rgba(255,255,255,.18)" : "rgba(255,255,255,.06)"; g.lineWidth = 1; g.setLineDash(v === 0 ? [] : [2, 4]);
-    g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x0 + pw, Y(v)); g.stroke(); g.setLineDash([]);
-    g.fillStyle = "#6e7079"; g.fillText(String(v), x0 - 8, Y(v));
-  }
-  // curva morbida con sfumatura sotto
-  const P = pts.map(([i, v]) => [X(i), Y(v)]);
-  const curve = () => { g.moveTo(...P[0]); for (let k = 1; k < P.length - 1; k++) g.quadraticCurveTo(P[k][0], P[k][1], (P[k][0] + P[k + 1][0]) / 2, (P[k][1] + P[k + 1][1]) / 2); g.lineTo(...P[P.length - 1]); };
-  const grd = g.createLinearGradient(0, T, 0, H - B); grd.addColorStop(0, "rgba(10,132,255,.35)"); grd.addColorStop(1, "rgba(10,132,255,0)");
-  g.beginPath(); curve(); g.lineTo(P[P.length - 1][0], Y(lo)); g.lineTo(P[0][0], Y(lo)); g.closePath(); g.fillStyle = grd; g.fill();
-  g.lineCap = g.lineJoin = "round";
-  g.beginPath(); curve(); g.strokeStyle = "#0a84ff"; g.lineWidth = 3.5; g.shadowColor = "rgba(10,132,255,.5)"; g.shadowBlur = 8; g.stroke(); g.shadowBlur = 0;
-  // rette di salita e discesa (sui frame del tratto, in m/s)
+  if (pts.length < 2) return null;
   let pk = pts[0]; for (const p of pts) if (p[1] > pk[1]) pk = p;
-  const vals = [];
-  const seg = (from, to, col, nome) => {
-    if (from == null || to == null || to - from < 2) return;
-    const f = taFit(pts.filter(([i]) => i >= from && i <= to)); if (!f) return;
-    const a0 = from - (to - from) * 0.12, a1 = to + (to - from) * 0.12;
-    g.save(); g.beginPath(); g.rect(x0, T - 6, pw, H - T - B + 6); g.clip();
-    g.strokeStyle = col; g.lineWidth = 2; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(X(a0), Y(f.q + f.p * a0)); g.lineTo(X(a1), Y(f.q + f.p * a1)); g.stroke(); g.restore();
-    vals.push([col, nome, (f.p * a.fps / 100).toFixed(2).replace(".", ","), "m/s"]);
-  };
-  seg(ib, pk[0], "#30d158", "Salita");
-  seg(pk[0], e.att, "#ff9f0a", "Discesa");
-  vals.push(["#bf5af2", "Picco", pk[1].toFixed(1).replace(".", ","), "cm"]);
-  if (cmj && e.ini != null) vals.push(["#8b8d94", "Contromovimento", (-d(ib)).toFixed(1).replace(".", ","), "cm"]); // CMJ: profondità della discesa
-  if (cmv) {
-    vals.push([cmv.cm >= 1 ? "#ff453a" : "#8b8d94", "Contromovimento", String(cmv.cm).replace(".", ","), "cm"]);
-    if (cmv.cm >= 1 && cmv.at >= w0) { const v = d(cmv.at); if (v != null) { g.strokeStyle = "#ff453a"; g.lineWidth = 2.5; const x = X(cmv.at), y = Y(v); g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); } }
+  const rette = [], vals = [];
+  for (const [da, al, nome] of [[ib, pk[0], "Salita"], [pk[0], e.att, "Discesa"]]) {
+    if (da == null || al == null || al - da < 2) continue;
+    const f = taFit(pts.filter(([i]) => i >= da && i <= al)); if (!f) continue;
+    rette.push({ da, al, ...f }); vals.push(["h", nome, taV(f.p * a.fps / 100, 2), "m/s", ""]);
   }
-  // cursore del frame mostrato
-  if (taIdx >= w0 && taIdx <= w1) { g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(X(taIdx), T - 6); g.lineTo(X(taIdx), H - B); g.stroke(); }
-  // stacco e atterraggio: pallino + etichetta a pillola
+  vals.push(["h", "Picco", taV(pk[1]), "cm", "dalla posizione di inizio"]);
+  if (cmj && e.ini != null) vals.push(["", "Contromovimento", taV(-d(ib) || 0), "cm", "discesa prima della spinta"]); // CMJ: profondità della discesa
+  if (cmv) vals.push([cmv.cm >= 1 ? "ko" : "", "Contromovimento", taV(cmv.cm), "cm", "nei 0,3 s prima della spinta"]);
+  return { w0, w1, d, pts, pk, rette, vals, x: cmv && cmv.cm >= 1 && cmv.at >= w0 ? cmv.at : null };
+}
+function taDisAnca(g, W, H, { a, tipo, idx, th }) {
+  const q = taAnca(a, tipo); if (!q) { taFont(g, 13); g.fillStyle = th.mut; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Trocantere: servono inizio o stacco", 16, 16); return null; }
+  const { w0, w1, d, pts } = q, e = a.ev, L = 42, T = 26, B = H - 24, pw = Math.min(W - L - 14, 380), x0 = L + Math.max(0, (W - L - 14 - pw) / 2), x1 = x0 + pw; // tempo compresso
+  const ys = pts.map(p => p[1]), lo = Math.floor((Math.min(...ys) - 3) / 10) * 10, hi = Math.ceil((Math.max(...ys) + 5) / 10) * 10;
+  const X = i => x0 + pw * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (B - T) * (1 - (v - lo) / (hi - lo));
+  if (e.stc != null && e.att != null) taFasce(g, [["Volo", e.stc, e.att, null]], X, 2, B, th);
+  taScala(g, x0, x1, Y, lo, hi, "", th);
+  taLuce(g, pts.map(([i, v]) => [X(i), Y(v)]), th.h, T, B, th);
+  g.save(); g.beginPath(); g.rect(x0, T, pw, B - T); g.clip(); g.strokeStyle = th.rif; g.lineWidth = 1.8; g.lineCap = "round"; g.setLineDash([1, 6]);
+  for (const r of q.rette) { const z = (r.al - r.da) * .1, i = r.da - z, j = r.al + z; g.beginPath(); g.moveTo(X(i), Y(r.q + r.p * i)); g.lineTo(X(j), Y(r.q + r.p * j)); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  if (q.x != null) { const x = X(q.x), y = Y(d(q.x)); g.strokeStyle = th.ko; g.lineWidth = 2.8; g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); }
+  if (idx != null && idx >= w0 && idx <= w1) { taCursore(g, X(idx), T, B, th); const v = d(idx); if (v != null) { taPunto(g, X(idx), Y(v), th.ink, th); } }
   for (const [k, l] of [["con", "Contatto"], ["stc", "Stacco"], ["att", "Atterraggio"]]) {
     const i = e[k], v = i == null ? null : d(i); if (v == null || i < w0 || i > w1) continue;
-    const x = X(i), y = Y(v);
-    g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.fillStyle = "#ff375f"; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke();
-    font(10, 500); const tw = g.measureText(l).width + 12, lx = k !== "att" ? x - tw - 8 : x + 8, ly = y - 9;
-    g.fillStyle = "rgba(255,55,95,.18)"; g.beginPath(); g.roundRect(lx, ly, tw, 18, 9); g.fill();
-    g.fillStyle = "#ff6482"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, lx + 6, ly + 9.5);
+    taPunto(g, X(i), Y(v), th.h, th); taFont(g, 11, 500); const w = g.measureText(l).width; taEtich(g, l, k === "att" ? X(i) + 13 : X(i) - 13 - w, Y(v), th.ink, th, x0 - 34, W - 2, 11);
   }
-  // asse del tempo
-  font(10); g.fillStyle = "#6e7079"; g.textBaseline = "top";
-  g.textAlign = "left"; g.fillText(`${R[w0].t.toFixed(2).replace(".", ",")} s`, x0, H - B + 8);
-  g.textAlign = "right"; g.fillText(`${R[w1].t.toFixed(2).replace(".", ",")} s`, x0 + pw, H - B + 8);
-  // valori: a destra (o sotto il titolo se lo schermo è stretto)
-  if (side) {
-    let y = T; const sx = W - side;
-    for (const [col, nome, v, u] of vals) {
-      g.fillStyle = "rgba(255,255,255,.04)"; g.beginPath(); g.roundRect(sx, y, side - 16, 50, 10); g.fill();
-      g.fillStyle = col; g.beginPath(); g.roundRect(sx, y + 10, 3, 30, 2); g.fill();
-      font(10); g.fillStyle = "#8b8d94"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText(nome, sx + 14, y + 9);
-      font(18, 400); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
-      font(11); g.fillStyle = "#8b8d94"; g.fillText(u, sx + 18 + vw, y + 29);
-      y += 58;
-    }
-  } else {
-    font(10, 500); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
-    for (const [col, nome, v, u] of vals) { const t = `${nome} ${v} ${u}`; g.fillStyle = col; g.fillText(t, x, 28); x += g.measureText(t).width + 14; }
-  }
+  taFont(g, 10.5); g.fillStyle = th.mut; g.textBaseline = "top"; g.textAlign = "left"; g.fillText(`${taV(a.rows[w0].t, 2)} s`, x0, B + 7); g.textAlign = "right"; g.fillText(`${taV(a.rows[w1].t, 2)} s`, x1, B + 7);
+  return { x0, pw, w0, w1 };
 }
-taHipEl.addEventListener("click", e => {
-  const a = taCur?.ana, geo = taHipEl._geo; if (!a || !geo) return;
-  const f = taAt(taHipEl, e);
-  if (f < -0.05 || f > 1.05) return;
-  taStop(); taGo(geo.w0 + Math.round(Math.max(0, Math.min(1, f)) * (geo.w1 - geo.w0)));
-});
 // Spinta (53.3, richiesta Marco: nessuna soglia, solo come si muovono): ginocchio e caviglia (tibia / malleolo-punta) dall'inizio allo stacco
 function taSpinta(a) {
   const R = a.rows, e = a.ev, n = R.length; if (e.stc == null) return null;
@@ -2965,83 +2918,58 @@ function taSpinta(a) {
   return { i0, ik, is, k0: kt(i0), a0: at(i0), kk: kt(ik), ak: at(ik), ks: kt(is), as: at(is), ap, apk, dms: ik == null ? null : Math.round((R[is].t - R[ik].t) * 1000),
     w0: Math.max(0, i0 - Math.round(0.15 * a.fps)), w1: Math.min(n - 1, is + Math.round(0.08 * a.fps)) };
 }
-const taPushEl = document.getElementById("taPush");
-function taPush() {
-  const a = taCur?.ana; if (!a) return;
-  const c = taPushEl, [g, W, H] = taCtx2(c); if (!g) return;
-  const font = (px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
-  const R = a.rows, sp = taSpinta(a);
-  font(12); g.textBaseline = "top"; g.textAlign = "left";
-  if (!sp) { g.fillStyle = "#8b8d94"; g.fillText("Spinta: serve lo stacco", 16, 16); return; }
-  const { w0, w1 } = sp, deg = v => v == null ? "--" : String(Math.round(v)), sg = v => v == null ? "--" : (v >= 0 ? "+" : "−") + Math.abs(Math.round(v));
-  const side = W > 560 ? 210 : 0, L = 40, T = 40, B = 26, pw = W - L - 16 - side - (side ? 14 : 0), x0 = L;
-  const vals = []; for (let i = w0; i <= w1; i++) for (const k of ["k", "a"]) if (R[i]?.[k] != null) vals.push(R[i][k]);
-  if (!vals.length) return;
-  const lo = Math.floor((Math.min(...vals) - 5) / 10) * 10, hi = Math.ceil((Math.max(...vals) + 5) / 10) * 10;
-  const X = i => x0 + pw * (i - w0) / Math.max(1, w1 - w0), Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  c._geo = { x0, pw, w0, w1 };
-  font(13, 500); g.fillStyle = "#f2f2f7"; g.fillText("Spinta", 16, 12);
-  font(11); g.fillStyle = "#8b8d94"; g.fillText(`ginocchio e caviglia ${"con" in a.ev ? "dal punto più basso" : "dall'inizio"} allo stacco`, 16 + g.measureText("Spinta ").width + 26, 14);
-  g.textAlign = "right"; g.textBaseline = "middle"; font(10);
-  for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) {
-    g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x0 + pw, Y(v)); g.stroke(); g.setLineDash([]);
-    g.fillStyle = "#6e7079"; g.fillText(String(v), x0 - 8, Y(v));
-  }
-  // fascia della spinta
-  g.fillStyle = "rgba(255,255,255,.035)"; g.fillRect(X(sp.i0), T - 6, X(sp.is) - X(sp.i0), H - T - B + 6);
-  const near = sp.ik != null && Math.abs(X(sp.ik) - X(sp.is)) < 90;
-  for (const [i, l] of [[sp.i0, "con" in a.ev ? "Punto più basso" : "Inizio"], [near ? null : sp.ik, "Ginocchio max"], [sp.is, near ? "Stacco · ginocchio max" : "Stacco"]]) {
-    if (i == null) continue; const x = X(i);
-    g.strokeStyle = "rgba(255,255,255,.22)"; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x, T - 2); g.lineTo(x, H - B); g.stroke(); g.setLineDash([]);
-    font(10, 500); const tw = g.measureText(l).width + 12, lx = Math.max(x0, Math.min(x0 + pw - tw, x - tw / 2));
-    g.fillStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.roundRect(lx, H - B + 4, tw, 18, 9); g.fill();
-    g.fillStyle = "#c7c7cc"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(l, lx + 6, H - B + 13.5);
-  }
-  g.lineCap = g.lineJoin = "round";
-  for (const [k, col] of [["k", "#ffd60a"], ["a", "#64d2ff"]]) {
-    const P = []; for (let i = w0; i <= w1; i++) if (R[i]?.[k] != null) P.push([X(i), Y(R[i][k])]);
-    if (P.length < 2) continue;
-    g.beginPath(); g.moveTo(...P[0]); for (let j = 1; j < P.length - 1; j++) g.quadraticCurveTo(P[j][0], P[j][1], (P[j][0] + P[j + 1][0]) / 2, (P[j][1] + P[j + 1][1]) / 2); g.lineTo(...P[P.length - 1]);
-    g.strokeStyle = col; g.lineWidth = 3.5; g.shadowColor = col + "80"; g.shadowBlur = 8; g.stroke(); g.shadowBlur = 0;
-    for (const i of [sp.i0, sp.ik, sp.is]) { const v = i == null ? null : R[i]?.[k]; if (v == null) continue; g.beginPath(); g.arc(X(i), Y(v), 5.5, 0, 2 * Math.PI); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = "#141518"; g.stroke(); }
-  }
-  // legenda
-  font(10, 500); g.textBaseline = "middle"; g.textAlign = "left"; let lxx = x0 + 4;
-  for (const [col, l] of [["#ffd60a", "Ginocchio"], ["#64d2ff", "Caviglia (tibia / malleolo-punta)"]]) { g.fillStyle = col; g.beginPath(); g.arc(lxx + 4, T - 18 + 22, 4, 0, 2 * Math.PI); g.fill(); g.fillStyle = "#c7c7cc"; g.fillText(l, lxx + 12, T + 4); lxx += g.measureText(l).width + 30; }
-  if (taIdx >= w0 && taIdx <= w1) { g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(taIdx), T - 2); g.lineTo(X(taIdx), H - B); g.stroke(); }
-  const da = "con" in a.ev ? "punto basso" : "inizio";
-  const cards = [
-    ["#64d2ff", `Caviglia: ${da} → stacco`, `${deg(sp.a0)}° → ${deg(sp.as)}°`, ""],
-    ["#64d2ff", `Apertura caviglia (stacco − ${da})`, sg(sp.ap), "°"],
-    ["#ffd60a", "Ginocchio max", `${deg(sp.kk)}°`, sp.dms != null ? `${sp.dms} ms prima dello stacco` : ""],
-    ["#64d2ff", "Caviglia al ginocchio max", `${deg(sp.ak)}°`, `${sg(sp.apk)}° ${da === "inizio" ? "dall'inizio" : "dal punto basso"}`],
-  ];
-  if (side) {
-    let y = T - 4; const sx = W - side;
-    for (const [col, nome, v, u] of cards) {
-      g.fillStyle = "rgba(255,255,255,.04)"; g.beginPath(); g.roundRect(sx, y, side - 16, 58, 10); g.fill();
-      g.fillStyle = col; g.beginPath(); g.roundRect(sx, y + 12, 3, 34, 2); g.fill();
-      font(10); g.fillStyle = "#8b8d94"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText(nome, sx + 14, y + 9);
-      font(18, 400); g.fillStyle = "#f2f2f7"; g.fillText(v, sx + 14, y + 23); const vw = g.measureText(v).width;
-      font(10); g.fillStyle = "#8b8d94"; if (u.length < 3) g.fillText(u, sx + 17 + vw, y + 29); else g.fillText(u, sx + 14, y + 44);
-      y += 66;
-    }
-  } else {
-    font(10, 500); g.textAlign = "left"; g.textBaseline = "top"; let x = 16;
-    for (const [col, nome, v, u] of cards.slice(0, 2)) { const t = `${nome.split(" (")[0]} ${v}${u.length < 3 ? u : ""}`; g.fillStyle = col; g.fillText(t, x, 28); x += g.measureText(t).width + 14; }
-  }
+function taSpintaVals(a) {
+  const sp = taSpinta(a); if (!sp) return [];
+  const sg = v => v == null ? "--" : (v >= 0 ? "+" : "−") + Math.abs(Math.round(v)) + "°", da = "con" in a.ev ? "punto basso" : "inizio";
+  return [["a", "Caviglia", `${taGr(sp.a0)} → ${taGr(sp.as)}`, "", `${da} → stacco`], ["a", "Apertura caviglia", sg(sp.ap), "", `stacco − ${da}`],
+    ["k", "Ginocchio max", taGr(sp.kk), "", sp.dms != null ? `${sp.dms} ms prima dello stacco` : ""], ["a", "Caviglia al ginocchio max", taGr(sp.ak), "", `${sg(sp.apk)} ${da === "inizio" ? "dall'inizio" : "dal punto basso"}`]];
 }
-taPushEl.addEventListener("click", e => {
-  const a = taCur?.ana, geo = taPushEl._geo; if (!a || !geo) return;
-  const f = taAt(taPushEl, e);
-  if (f < -0.05 || f > 1.05) return;
-  taStop(); taGo(geo.w0 + Math.round(Math.max(0, Math.min(1, f)) * (geo.w1 - geo.w0)));
+function taDisSpinta(g, W, H, { a, tipo, idx, th }) {
+  const sp = taSpinta(a), R = a.rows, mm = sp && taMinMax(R, sp.w0, sp.w1, ["k", "a"]);
+  if (!mm) { taFont(g, 13); g.fillStyle = th.mut; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("Spinta: serve lo stacco", 16, 16); return null; }
+  const { w0, w1 } = sp, [lo, hi] = mm, L = 42, x1 = W - 14, T = 8, B = H - 28, y0 = T + 42;
+  const X = i => L + (x1 - L) * (i - w0) / Math.max(1, w1 - w0), Y = v => y0 + (B - y0) * (1 - (v - lo) / (hi - lo));
+  taFasce(g, [["Spinta", sp.i0, sp.is, conCon(tipo) ? null : a.res?.spinta_ms]], X, T, B, th); taScala(g, L, x1, Y, lo, hi, "°", th);
+  for (const k of ["k", "a"]) taLuce(g, taTratto(R, w0, w1, k, X, Y), th[k], y0, B, th, 4.5);
+  if (idx != null && idx >= w0 && idx <= w1) taCursore(g, X(idx), T, B, th);
+  for (const k of ["k", "a"]) for (const i of new Set([sp.i0, sp.ik, sp.is])) {
+    const v = i == null ? null : R[i]?.[k]; if (v == null) continue; taPunto(g, X(i), Y(v), th[k], th);
+    if (i !== sp.ik || i === sp.is) taEtich(g, taGr(v), i === sp.i0 ? X(i) - 14 : X(i) - 46, Y(v) + (i === sp.i0 ? (k === "k" ? -18 : 18) : k === "k" ? -13 : -10), th[k], th, L, x1, 14);
+  }
+  const vic = sp.ik != null && Math.abs(X(sp.ik) - X(sp.is)) < 100; taFont(g, 10.5); g.fillStyle = th.mut; g.textBaseline = "top";
+  for (const [i, l] of [[sp.i0, "con" in a.ev ? "Punto più basso" : "Inizio"], [vic ? null : sp.ik, "Ginocchio max"], [sp.is, vic ? "Stacco · ginocchio max" : "Stacco"]]) {
+    if (i == null) continue; const w = g.measureText(l).width; g.textAlign = "left"; g.fillText(l, Math.max(L, Math.min(x1 - w, X(i) - w / 2)), B + 9);
+  }
+  return { x0: L, pw: x1 - L, w0, w1 };
+}
+const TA_GRAF = { taChart: [taDisAngoli, () => []], taPush: [taDisSpinta, taSpintaVals], taHip: [taDisAnca, a => taAnca(a, taCur.tipo)?.vals || []] };
+let taGraf = "taChart"; // grafico mostrato
+function taGrafico() { // disegna il grafico aperto e i suoi valori
+  const a = taCur?.ana, c = $(taGraf), [dis, val] = TA_GRAF[taGraf]; if (!a) return;
+  const [g, W, H] = taCtx2(c); if (!g) return;
+  c._geo = dis(g, W, H, { a, tipo: taCur.tipo, idx: taIdx, th: TA_SCURO });
+  const lg = taGraf === "taHip" ? '<span class="h">Spostamento dell\'anca (trocantere), cm</span>' : '<span class="k">Ginocchio</span><span class="a">Caviglia (tibia / malleolo-punta)</span>';
+  if ($("taLeg")._h !== lg) $("taLeg").innerHTML = $("taLeg")._h = lg;
+  const box = $("taVals"), V = val(a), h = V.map(([k, n, v, u, s]) => `<div style="--c:${TA_SCURO[k] || "#5b5f6b"}"><span>${n}</span><b>${v}${u ? `<small>${u}</small>` : ""}</b>${s ? `<em>${s}</em>` : ""}</div>`).join("");
+  if (box._h !== h) { const vuoto = !box._h; box.innerHTML = h; box._h = h; box.classList.toggle("hidden", !h); if (vuoto !== !h) taGrafico(); } // la colonna dei valori cambia la larghezza del grafico
+}
+let taGiro = 0; addEventListener("resize", () => { cancelAnimationFrame(taGiro); taGiro = requestAnimationFrame(() => { if (taOpen && taCur?.ana?.rows && !taPlaying) { taGrafico(); ta3dDraw(); } }); }); // iPad girato
+for (const id in TA_GRAF) $(id).addEventListener("click", e => { // tocco = vai a quel frame
+  const a = taCur?.ana, c = $(id), G = c._geo; if (!a || !G) return;
+  const f = taAt(c, e), q = Math.max(0, Math.min(1, f)); if (f < -.05 || f > 1.05) return;
+  const tutto = G.mini != null && (e.clientY - c.getBoundingClientRect().top) / TA_Z > G.mini;
+  taStop(); taGo(tutto ? Math.round(q * (G.n - 1)) : G.w0 + Math.round(q * (G.w1 - G.w0)));
 });
 async function taGo(i) {
   if (!taCur?.ana) return;
   const p = taCur; taIdx = Math.max(0, Math.min(p.ana.rows.length - 1, i));
   await taSeek(taVid, p.ana.rows[taIdx].t);
   if (taCur === p) taDraw(); // chiusa o cambiata mentre il video cercava il fotogramma: niente disegno
+}
+function taOnda(a) { // salita e discesa dell'anca, in filigrana sotto l'altezza
+  const q = taAnca(a, taCur.tipo); if (!q) return "";
+  const lo = Math.min(...q.pts.map(p => p[1])), hi = q.pk[1], P = q.pts.map(([i, v]) => `${(200 * (i - q.w0) / Math.max(1, q.w1 - q.w0)).toFixed(1)} ${(66 - 60 * (v - lo) / Math.max(1, hi - lo)).toFixed(1)}`).join("L");
+  return `<svg class="onda" viewBox="0 0 200 70" preserveAspectRatio="none" aria-hidden="true"><path class="p" d="M0 70L${P}L200 70Z"/><path d="M${P}"/></svg>`;
 }
 function taRenderEv() {
   const a = taCur.ana, R = a.rows, box = document.getElementById("taEv");
@@ -3054,12 +2982,13 @@ function taRenderEv() {
   const r = a.res;
   const ang = (i, key) => i == null || R[i][key] == null ? "--" : Math.round(R[i][key]) + "°";
   const u = (v, unit) => v == null ? "--" : `${String(v).replace(".", ",")}<small>${unit}</small>`;
-  const kpi = conCon(taCur.tipo) ? [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Ginocchio al contatto", ang(a.ev.con, "k")],
-    ["#ff9f0a", "Ginocchio nel punto più basso", ang(a.ev.ini, "k")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]] : [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Spinta", u(r.spinta_ms, "ms")],
-    ["#ff9f0a", "Ammortizzazione", u(r.ammort_ms, "ms")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]];
-  const html = (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi">${kpi.map(([c, l, v]) => `<div style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
-  const tab = `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th><th>Tempo</th></tr>` +
-    EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
+  const dj = conCon(taCur.tipo), F = taFasi(a, taCur.tipo).filter(f => f[3] != null), gm = r.ginocchio_min_amm;
+  const anello = (v, l) => `<div class="anl"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/>${v == null ? "" : `<circle class="v" cx="40" cy="40" r="34" pathLength="360" stroke-dasharray="${Math.round(v)} 360"/>`}</svg><b>${v == null ? "--" : Math.round(v) + "°"}</b><span>${l}</span></div>`; // arco = angolo vero su 360°
+  const num = `<div class="alt"><span>Altezza dal tempo di volo</span><b>${u(r.altezza_cm, "cm")}</b>${taOnda(a)}</div>`;
+  const fasi = F.length ? `<div class="fasi">${F.map(([n, , , ms]) => `<div class="${n === "Volo" ? "v" : ""}" style="flex-grow:${ms}"><i></i><b>${ms}<small>ms</small></b><span>${n}</span></div>`).join("")}</div>` : "";
+  const html = (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi${dj ? " dj" : ""}">${num}<div class="lato">${fasi}<div class="anelli">${dj ? anello(a.ev.con == null ? null : R[a.ev.con].k, "Ginocchio al contatto") + anello(a.ev.ini == null ? null : R[a.ev.ini].k, "Ginocchio più basso") : ""}${anello(gm, "Ginocchio min. in atterraggio")}</div></div></div>`;
+  const tab = `<table class="taTab"><tr><th></th><th class="k">Ginocchio</th><th class="h">Anca</th><th class="a">Caviglia</th><th class="t">Tronco</th><th>Tempo</th></tr>` +
+    EV.map(([k, l]) => `<tr class="${a.ev[k] === taIdx ? "on" : ""}"><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
   taRimUi(a);
   const rb = document.getElementById("taRes"), tb = document.getElementById("taTabBox");
   if (rb._h !== html) { rb.innerHTML = html; rb._h = html; } // niente ridisegno se non cambia (il play chiama ogni frame)
@@ -3095,15 +3024,16 @@ document.getElementById("taEv").addEventListener("click", async e => {
 });
 // Play vero del video (1×, ½×, ¼×): il frame mostrato arriva dal video (mediaTime) e muove grafici, cursori e l'omino 3D.
 let taPlaying = false, taRate = 1;
+function taPlayUi() { const b = $("taPlay"); b.innerHTML = `<svg class="ic"><use href="#i-${taPlaying ? "pause" : "play"}"/></svg>`; b.setAttribute("aria-label", taPlaying ? "Pausa" : "Play"); }
 function taStop(align) {
   if (!taPlaying) return;
-  taPlaying = false; taVid?.pause(); document.getElementById("taPlay").textContent = "Play";
+  taPlaying = false; taVid?.pause(); taPlayUi();
   if (align && taCur?.ana) taGo(taIdx); // riallinea il frame mostrato con l'indice
 }
 async function taPlayStart() {
   const a = taCur?.ana; if (!a || !taVid) return;
   if (taIdx >= a.rows.length - 2) await taGo(0);
-  taPlaying = true; document.getElementById("taPlay").textContent = "Pausa";
+  taPlaying = true; taPlayUi();
   taVid.playbackRate = taRate;
   const n = a.rows.length, show = mt => { if (!taPlaying || taCur?.ana !== a) return false; taIdx = Math.max(0, Math.min(n - 1, Math.round(mt * a.fps - 0.5))); taDraw(); return true; };
   if ("requestVideoFrameCallback" in taVid) {
@@ -3113,7 +3043,7 @@ async function taPlayStart() {
     const raf = () => { if (show(taVid.currentTime) && !taVid.ended) requestAnimationFrame(raf); };
     requestAnimationFrame(raf);
   }
-  try { await taVid.play(); } catch (e) { taPlaying = false; document.getElementById("taPlay").textContent = "Play"; }
+  try { await taVid.play(); } catch (e) { taPlaying = false; taPlayUi(); }
 }
 document.getElementById("taPrev").addEventListener("click", () => { taStop(); taGo(taIdx - 1); });
 document.getElementById("taNext").addEventListener("click", () => { taStop(); taGo(taIdx + 1); });
@@ -3169,7 +3099,7 @@ async function condividi(files, nome) { // condivisione iOS (File, AirDrop, chat
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 }
-// ---------- 52.9 PDF del report (A4, 2 pagine, disegnato su canvas e messo in un PDF scritto a mano: niente librerie, funziona offline) ----------
+// ---------- PDF del report (A4, 2 pagine, disegnato su canvas e messo in un PDF scritto a mano: niente librerie, funziona offline) ----------
 function pdfBuild(pages) { // pages: [{jpg: Uint8Array, w, h}] → Blob PDF (un'immagine JPEG a pagina intera A4)
   const enc = new TextEncoder(), parts = [], offs = [];
   let len = 0; const put = x => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
@@ -3195,18 +3125,16 @@ async function taPdf() {
   const page = () => { const c = document.createElement("canvas"); c.width = PW; c.height = PH; const g = c.getContext("2d"); g.fillStyle = "#0f1013"; g.fillRect(0, 0, PW, PH); return [c, g]; };
   const font = (g, px, w = 400) => g.font = `${w} ${px}px ${FONT}`;
   const txt = (g, s, x, y, px, col = "#f2f2f7", w = 400, al = "left") => { font(g, px, w); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; g.fillText(s, x, y); };
-  const card = (g, x, y, w, h) => { g.fillStyle = "#18191d"; g.beginPath(); g.roundRect(x, y, w, h, 18); g.fill(); g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1.5; g.stroke(); };
-  const fit = (g, src, x, y, w, h) => { const k = Math.min(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k; g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); };
   const dt = new Date(p.ts), tS = i => i == null ? "--" : R[i].t.toFixed(3).replace(".", ",") + " s", deg = (i, k) => i == null || R[i][k] == null ? "--" : Math.round(R[i][k]) + "°";
   const tipo = tipoLungo(p.tipo, p.ang_obiettivo, p.box_cm);
   // fotogrammi della sequenza: inizio, stacco, picco del volo, atterraggio, fine ammortizzazione
   const peak = ev.stc != null && ev.att != null ? Math.round((ev.stc + ev.att) / 2) : null;
   const dj = conCon(p.tipo), seq = dj ? [["Contatto", ev.con], ["Punto più basso", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att]].filter(s => s[1] != null) : [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
-  const shots = [], slotW = (PW - 2 * M - 4 * 16) / 5, vh = 360;
+  const shots = [], slotW = (PW - 2 * M - 4 * 16) / 5, vh = 340, OH = 340;
   for (const [l, i] of seq) {
     await taGo(i);
     const v = document.createElement("canvas"); v.width = taCanvas.width; v.height = taCanvas.height; v.getContext("2d").drawImage(taCanvas, 0, 0);
-    const d3 = document.createElement("canvas"); ta3dDraw({ c: d3, W: slotW / 1.4, H: 250 / 1.4, k: 2.8 }); // omino 3D disegnato apposta per lo spazio del PDF
+    const d3 = document.createElement("canvas"); ta3dDraw({ c: d3, W: slotW / 1.4, H: OH / 1.4, k: 2.8 }); // omino 3D disegnato apposta per lo spazio del PDF
     shots.push({ l, i, v, d3 });
   }
   // ritaglio uguale per tutti i fotogrammi: atleta (spalla→punta) di tutta la sequenza, con margine
@@ -3218,80 +3146,63 @@ async function taPdf() {
   const ar = slotW / vh; // stesso rapporto dello spazio
   let cw = bx1 - bx0, ch = by1 - by0; if (cw / ch > ar) ch = cw / ar; else cw = ch * ar;
   const ccx = (bx0 + bx1) / 2, ccy = (by0 + by1) / 2, cx = Math.max(0, Math.min(VW - cw, ccx - cw / 2)), cy = Math.max(0, Math.min(VH - ch, ccy - ch / 2));
-  // grafici con il cursore sullo stacco
-  await taGo(ev.stc ?? keep);
-  const grab = el => { const c = document.createElement("canvas"); c.width = el.width; c.height = el.height; c.getContext("2d").drawImage(el, 0, 0); return c; };
-  const hid = [taChartEl, document.getElementById("taHip"), taPushEl].filter(el => el.classList.contains("hidden"));
-  hid.forEach(el => el.classList.remove("hidden")); taChart(); taHip(); taPush();
-  const chA = grab(taChartEl), chH = grab(document.getElementById("taHip")), chP = grab(taPushEl);
-  hid.forEach(el => el.classList.add("hidden"));
   await taGo(keep);
 
-  // ---- 53.2: pagina bianca stile rivista, foto e grafici in riquadri scuri
-  const INK = "#0b0c0f", MUT = "#6b7280", SUB = "#9ca3af", LINE = "#e5e7eb", SOFT = "#f4f5f7", DARK = "#111216", RED = "#c8102e";
+  // ---- 54.13: testata scura con l'omino in sequenza, poi pagina bianca; grafici ridisegnati in chiaro alla risoluzione della stampa
+  const INK = "#0b0c0f", MUT = "#6b7280", SUB = "#9ca3af", LINE = "#e5e7eb", SOFT = "#f5f6f8", RED = "#e30613", th = TA_CHIARO;
   const white = () => { const [c, g] = page(); g.fillStyle = "#fff"; g.fillRect(0, 0, PW, PH); return [c, g]; };
-  const caps = (g, s, x, y, px, col, al = "left") => { font(g, px, 500); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; if (g.letterSpacing !== undefined) g.letterSpacing = "2px"; g.fillText(s.toUpperCase(), x, y); if (g.letterSpacing !== undefined) g.letterSpacing = "0px"; };
-  const top = (g, n) => {
-    g.fillStyle = RED; g.fillRect(0, 0, PW, 10);
-    caps(g, "AC Monza · Performance", M, 64, 14, MUT); caps(g, `Report salto · ${n}/${a.rim?.length ? 3 : 2}`, PW - M, 64, 14, MUT, "right");
-    g.fillStyle = LINE; g.fillRect(M, 84, PW - 2 * M, 2);
-  };
-  const tile = (g, x, y, w, h, r = 18) => { g.fillStyle = DARK; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
-  const softc = (g, x, y, w, h, r = 18) => { g.fillStyle = SOFT; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
-  const section = (g, title, sub, y) => { txt(g, title, M, y, 26, INK, 500); if (sub) { font(g, 26, 500); txt(g, sub, M + g.measureText(title).width + 16, y, 16, SUB); } };
-  // pagina 1
-  const [c1, g1] = white(); top(g1, 1);
-  caps(g1, `Report salto · ${conAng(p.tipo) ? `Squat jump ${p.ang_obiettivo}°` : SALTI[p.tipo].nome}${p.box_cm ? ` · box ${p.box_cm} cm` : ""}${a.rim?.length ? ` · rimbalzo ${a.sel + 1} di ${a.rim.length}` : ""}`, M, 140, 16, RED);
-  txt(g1, p.atleta || "Atleta", M, 206, 62, INK);
-  txt(g1, `${latoTxt(p.tipo, p.lato).replace(/^./, c => c.toUpperCase())}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
-  // numeri: altezza grande in scuro + 4 schede chiare
-  const ky = 288, kh = 250, bw = 440;
-  tile(g1, M, ky, bw, kh, 22);
-  { const gr = g1.createRadialGradient(M + 80, ky, 10, M + 80, ky, 360); gr.addColorStop(0, "rgba(10,132,255,.35)"); gr.addColorStop(1, "rgba(10,132,255,0)"); g1.fillStyle = gr; g1.beginPath(); g1.roundRect(M, ky, bw, kh, 22); g1.fill(); }
-  caps(g1, "Altezza · tempo di volo", M + 30, ky + 48, 14, "#9fb6d6");
-  { const v = r.altezza_cm == null ? "--" : String(r.altezza_cm).replace(".", ","); font(g1, 120, 300); const vw = g1.measureText(v).width; txt(g1, v, M + 26, ky + 190, 120, "#fff", 300); txt(g1, "cm", M + 34 + vw, ky + 190, 34, "#9fb6d6"); }
-  const gin = i => i == null || R[i].k == null ? null : Math.round(R[i].k);
-  const Ks = [["#bf5af2", "Volo", r.volo_ms, "ms"], ...(dj ? [["#30d158", "Ginocchio al contatto", gin(ev.con), "°"], ["#ff9f0a", "Ginocchio più basso", gin(ev.ini), "°"]] : [["#30d158", "Spinta", r.spinta_ms, "ms"], ["#ff9f0a", "Ammortizzazione", r.ammort_ms, "ms"]]), ["#eab308", "Ginocchio min. atterraggio", r.ginocchio_min_amm == null ? null : Math.round(r.ginocchio_min_amm), "°"]];
-  const gw = (PW - 2 * M - bw - 2 * 18) / 2, gh = (kh - 18) / 2;
-  Ks.forEach(([col, l, v, un], j) => {
-    const x = M + bw + 18 + (j % 2) * (gw + 18), y = ky + Math.floor(j / 2) * (gh + 18); softc(g1, x, y, gw, gh);
-    g1.fillStyle = col; g1.beginPath(); g1.arc(x + 28, y + 32, 6, 0, 2 * Math.PI); g1.fill(); caps(g1, l, x + 44, y + 37, 13, MUT);
-    const vs = v == null ? "--" : String(v).replace(".", ",") + (un === "°" ? un : ""); font(g1, 50, 300); const vw = g1.measureText(vs).width; txt(g1, vs, x + 24, y + 96, 50, INK, 300); if (un !== "°") txt(g1, un, x + 30 + vw, y + 96, 20, MUT);
-  });
-  let y = ky + kh + 30;
-  if (a.warn) { g1.fillStyle = "#fff6e5"; g1.beginPath(); g1.roundRect(M, y, PW - 2 * M, 48, 14); g1.fill(); txt(g1, a.warn, M + 20, y + 31, 17, "#b45309", 500); y += 70; }
-  // sequenza
-  section(g1, "Sequenza del salto", "video e omino 3D negli istanti chiave", y + 34); y += 58;
+  const buio = (g, h) => { const k = g.createRadialGradient(PW * .5, h * .55, 40, PW * .5, h * .55, PW * .72); k.addColorStop(0, "#262a33"); k.addColorStop(1, "#0c0e12"); g.fillStyle = k; g.fillRect(0, 0, PW, h); };
+  const foot = (g, n) => txt(g, `Squat Angle Trainer ${BUILD}  ·  generato il ${new Date().toLocaleString("it-IT")}  ·  documento interno`, M, PH - 40, 14, SUB) || txt(g, `${n} / ${a.rim?.length ? 3 : 2}`, PW - M, PH - 40, 14, SUB, 400, "right");
+  const top = g => { buio(g, 104); txt(g, p.atleta || "Atleta", M, 64, 28, "#fff"); txt(g, `${tipo}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}`, PW - M, 62, 18, "#a9adb8", 400, "right"); };
+  const softc = (g, x, y, w, h, r = 24) => { g.fillStyle = SOFT; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+  const section = (g, title, sub, y) => { txt(g, title, M, y, 28, INK); if (sub) { font(g, 28); txt(g, sub, M + g.measureText(title).width + 16, y, 17, MUT); } };
+  const dot = (g, x, y, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.fill(); };
+  // pagina 1, testata: atleta, altezza, fasi, ginocchio, omino in sequenza
+  const [c1, g1] = white(), HB = 836; buio(g1, HB);
+  txt(g1, "AC Monza  ·  Performance", M, 62, 18, "#a9adb8"); txt(g1, `Report salto${a.rim?.length ? ` · rimbalzo ${a.sel + 1} di ${a.rim.length}` : ""}`, PW - M, 62, 18, "#a9adb8", 400, "right");
+  txt(g1, p.atleta || "Atleta", M, 146, 60, "#fff");
+  txt(g1, `${tipo}  ·  ${latoTxt(p.tipo, p.lato)}`, M, 186, 22, "#d5d8df");
+  txt(g1, `${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`, PW - M, 146, 20, "#a9adb8", 400, "right"); txt(g1, taMis(p).replace(" · ", "  ·  "), PW - M, 176, 20, "#a9adb8", 400, "right");
+  { const v = r.altezza_cm == null ? "--" : String(r.altezza_cm).replace(".", ","); if (g1.letterSpacing !== undefined) g1.letterSpacing = "-8px"; txt(g1, v, M - 6, 404, 184, "#fff", 300); const vw = g1.measureText(v).width; if (g1.letterSpacing !== undefined) g1.letterSpacing = "0px"; txt(g1, "cm", M + vw + 12, 404, 44, "#a9adb8", 300); txt(g1, "Altezza dal tempo di volo", M, 246, 19, "#a9adb8"); }
+  const gin = i => i == null ? null : R[i].k, F = taFasi(a, p.tipo).filter(f => f[3] != null), An = [...(dj ? [["Ginocchio", "al contatto", gin(ev.con)], ["Ginocchio", "più basso", gin(ev.ini)]] : []), ["Ginocchio min.", "in atterraggio", r.ginocchio_min_amm]];
+  const aw = 138, ax = PW - M - An.length * aw, bx = 560, bwT = ax - bx - 40, tot = F.reduce((s, f) => s + f[3], 0); let fx = bx;
+  for (const [n, , , ms] of F) { const w = Math.max(96, (bwT - 96 * F.length) * ms / tot + 96) - 8, v = n === "Volo";
+    if (v) { const k = g1.createLinearGradient(fx, 0, fx + w, 0); k.addColorStop(0, RED); k.addColorStop(1, "#ff4d57"); g1.fillStyle = k; } else g1.fillStyle = "rgba(255,255,255,.28)";
+    g1.beginPath(); g1.roundRect(fx, 276, w, 13, 6.5); g1.fill(); txt(g1, String(ms), fx, 344, 46, "#fff", 300); const vw = g1.measureText(String(ms)).width; txt(g1, "ms", fx + vw + 5, 344, 18, "#a9adb8"); txt(g1, n, fx, 374, 18, "#d5d8df"); fx += w + 8; }
+  An.forEach(([l1, l2, v], j) => { const x = ax + aw * j + aw / 2 + 8, y = 312, q = -Math.PI / 2; g1.lineCap = "round"; g1.lineWidth = 9; g1.strokeStyle = "rgba(255,255,255,.1)"; g1.beginPath(); g1.arc(x, y, 50, 0, 2 * Math.PI); g1.stroke();
+    if (v != null) { g1.strokeStyle = TA_SCURO.k; g1.beginPath(); g1.arc(x, y, 50, q, q + v * Math.PI / 180); g1.stroke(); } txt(g1, taGr(v), x + 3, y + 12, 34, "#fff", 300, "center"); txt(g1, l1, x, 394, 16, "#d5d8df", 400, "center"); txt(g1, l2, x, 414, 16, "#d5d8df", 400, "center"); });
+  shots.forEach((s, j) => { const x = M + j * (slotW + 16); if (s.d3.width) g1.drawImage(s.d3, x, 440, slotW, OH); txt(g1, s.l, x + slotW / 2, 806, 20, "#fff", 400, "center"); });
+  // sequenza video
+  let y = HB + 28;
+  if (a.warn) { g1.fillStyle = "#fff6e5"; g1.beginPath(); g1.roundRect(M, y, PW - 2 * M, 46, 16); g1.fill(); txt(g1, a.warn, M + 20, y + 30, 17, "#b45309", 500); y += 62; }
   shots.forEach((s, j) => {
-    const x = M + j * (slotW + 16);
-    g1.save(); g1.beginPath(); g1.roundRect(x, y, slotW, vh, 16); g1.clip(); g1.fillStyle = "#000"; g1.fillRect(x, y, slotW, vh);
-    g1.drawImage(s.v, cx, cy, cw, ch, x, y, slotW, vh); g1.restore();
-    font(g1, 14, 500); const tw = g1.measureText(s.l).width + 22; g1.fillStyle = "rgba(255,255,255,.92)"; g1.beginPath(); g1.roundRect(x + 10, y + 10, tw, 28, 14); g1.fill();
-    txt(g1, s.l, x + 21, y + 29, 14, INK, 500);
-    if (s.d3.width) { tile(g1, x, y + vh + 10, slotW, 250, 16); g1.save(); g1.beginPath(); g1.roundRect(x, y + vh + 10, slotW, 250, 16); g1.clip(); fit(g1, s.d3, x, y + vh + 10, slotW, 250); g1.restore(); }
-    const yy = y + vh + 10 + 250 + 30;
-    txt(g1, tS(s.i), x + 2, yy, 15, MUT);
-    txt(g1, `gin ${deg(s.i, "k")}`, x + 2, yy + 26, 17, INK, 500); txt(g1, `cav ${deg(s.i, "a")}`, x + slotW - 2, yy + 26, 17, INK, 500, "right");
+    const x = M + j * (slotW + 16), yy = y + vh + 32;
+    g1.save(); g1.beginPath(); g1.roundRect(x, y, slotW, vh, 20); g1.clip(); g1.fillStyle = "#000"; g1.fillRect(x, y, slotW, vh); g1.drawImage(s.v, cx, cy, cw, ch, x, y, slotW, vh); g1.restore();
+    dot(g1, x + 8, yy - 6, th.k); txt(g1, deg(s.i, "k"), x + 20, yy, 20, INK); dot(g1, x + 82, yy - 6, th.a); txt(g1, deg(s.i, "a"), x + 94, yy, 20, INK); txt(g1, tS(s.i), x + slotW - 2, yy, 16, MUT, 400, "right");
   });
-  y += vh + 10 + 250 + 140;
+  y += vh + 104;
   // tabella
-  section(g1, "Angoli agli eventi", "caviglia = tibia rispetto al segmento malleolo → punta", y); y += 28;
-  const cols = ["Evento", "Ginocchio", "Anca", "Caviglia", "Tronco", "Tempo"], cwT = (PW - 2 * M) / cols.length;
-  cols.forEach((h, j) => caps(g1, h, M + j * cwT + (j ? cwT - 10 : 0), y + 22, 12, SUB, j ? "right" : "left"));
+  section(g1, "Angoli agli eventi", "caviglia = tibia rispetto al segmento malleolo → punta", y); y += 20;
+  const cols = [["Evento"], ["Ginocchio", th.k], ["Anca", th.h], ["Caviglia", th.a], ["Tronco", "#6b7280"], ["Tempo"]], cwT = (PW - 2 * M) / cols.length, rh = dj ? 44 : 52;
+  cols.forEach(([h, col], j) => { const x = M + j * cwT + (j ? cwT - 10 : 0); txt(g1, h, x, y + 26, 16, MUT, 400, j ? "right" : "left"); if (col) dot(g1, x - g1.measureText(h).width - 14, y + 20, col); });
   evDi(p.tipo).forEach(([k, l], i) => {
-    const yy = y + 40 + (dj ? 40 : 50) * i; g1.fillStyle = LINE; g1.fillRect(M, yy, PW - 2 * M, 1.5);
-    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "a"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + j * cwT + (j ? cwT - 10 : 0), yy + (dj ? 28 : 33), 19, j ? INK : MUT, 400, j ? "right" : "left"));
-  });
+    const yy = y + 44 + rh * i; g1.fillStyle = LINE; g1.fillRect(M, yy, PW - 2 * M, 1.5);
+    [l, deg(ev[k], "k"), deg(ev[k], "h"), deg(ev[k], "a"), deg(ev[k], "tr"), tS(ev[k])].forEach((v, j) => txt(g1, v, M + j * cwT + (j ? cwT - 10 : 0), yy + rh / 2 + 9, j ? 24 : 19, j ? INK : MUT, 400, j ? "right" : "left"));
+  }); foot(g1, 1);
 
-  // pagina 2
-  const [c2, g2] = white(); top(g2, 2);
-  let y2 = 150;
-  const chart = (src, title, sub) => { section(g2, title, sub, y2); y2 += 22; const h = Math.min(285, Math.round((PW - 2 * M) * src.height / src.width)), w = Math.min(PW - 2 * M, Math.round(h * src.width / src.height));
-    tile(g2, M, y2, PW - 2 * M, h + 20, 22); g2.save(); g2.beginPath(); g2.roundRect(M, y2, PW - 2 * M, h + 20, 22); g2.clip(); g2.drawImage(src, M + (PW - 2 * M - w) / 2, y2 + 10, w, h); g2.restore(); y2 += h + 20 + 56; };
-  chart(chA, "Angoli frame per frame", "ginocchio e caviglia, linea = stacco");
-  chart(chP, "Spinta", `ginocchio e caviglia ${dj ? "dal punto più basso" : "dall'inizio"} allo stacco`);
-  chart(chH, "Anca (trocantere)", "spostamento verticale, pendenza di salita e discesa");
-  section(g2, "Metodo", null, y2); y2 += 34;
+  // pagina 2: grafici disegnati apposta, valori a destra
+  const [c2, g2] = white(); top(g2); let y2 = 166; const CH = 326, VWd = 262, Z = 1.55;
+  const chart = (dis, vals, title, leg) => {
+    section(g2, title, null, y2); let lx = PW - M; for (const [col, l] of leg.slice().reverse()) { txt(g2, l, lx, y2 - 2, 16, MUT, 400, "right"); lx -= g2.measureText(l).width + 14; dot(g2, lx, y2 - 8, col); lx -= 26; }
+    y2 += 20; softc(g2, M, y2, PW - 2 * M, CH); const w = PW - 2 * M - 32 - (vals.length ? VWd : 0);
+    g2.save(); g2.translate(M + 14, y2 + 14); g2.scale(Z, Z); dis(g2, w / Z, (CH - 24) / Z, { a, tipo: p.tipo, idx: null, th: { ...th, bordo: SOFT } }); g2.restore();
+    vals.forEach(([k, n, v, un, s], i) => { const x = PW - M - VWd + 14, h = (CH - 28) / vals.length, yy = y2 + 14 + h * i; if (i) { g2.fillStyle = LINE; g2.fillRect(x, yy, VWd - 36, 1.5); } const m = yy + h / 2;
+      dot(g2, x + 6, m - 22, th[k] || SUB); txt(g2, n, x + 20, m - 17, 15, MUT); txt(g2, v, x, m + 13, 30, INK, 300); if (un) { const vw = g2.measureText(v).width; txt(g2, un, x + vw + 6, m + 13, 16, MUT); } if (s) txt(g2, s, x, m + 31, 13, MUT); });
+    y2 += CH + 58;
+  };
+  const GC = [[th.k, "Ginocchio"], [th.a, "Caviglia (tibia / malleolo-punta)"]];
+  chart(taDisAngoli, [], "Angoli", GC); chart(taDisSpinta, taSpintaVals(a), "Spinta", GC); chart(taDisAnca, taAnca(a, p.tipo)?.vals || [], "Anca", [[th.h, "Spostamento del trocantere, cm"]]);
+  section(g2, "Metodo", null, y2); y2 += 36;
   const note = [
     ["Ripresa", `Video ${a.fps} fps dalla camera laterale dell'iPad, punti del corpo da MediaPipe Pose, lato ${p.lato === "DX" ? "destro" : "sinistro"}.`],
     ["Altezza", `g · tempo di volo² / 8. ${a.pie ? "Stacco (1 cm) e atterraggio (2,5 cm) sulla punta della scarpa, seguita nell'immagine." : "Stacco e atterraggio sulla punta del piede (soglia 2,5 cm sul suolo)."}`],
@@ -3300,18 +3211,16 @@ async function taPdf() {
     ["Caviglia", "Angolo tra tibia e segmento malleolo → punta del piede; più grande = caviglia più aperta (estesa)."],
     ["Omino 3D", ta3Nota(p.tipo)],
   ];
-  note.forEach(([h, s], k) => { const w = (PW - 2 * M - 40) / 3, x = M + (k % 3) * (w + 20), yy = y2 + Math.floor(k / 3) * 128;
-    softc(g2, x, yy, w, k < 3 ? 114 : 134, 14); caps(g2, h, x + 20, yy + 30, 12, RED);
-    font(g2, 15); const words = s.split(" "); let line = "", ly = yy + 54; for (const wd of words) { if (g2.measureText(line + wd).width > w - 40) { txt(g2, line.trim(), x + 20, ly, 15, INK); line = ""; ly += 20; } line += wd + " "; } txt(g2, line.trim(), x + 20, ly, 15, INK); });
-  g2.fillStyle = LINE; g2.fillRect(M, PH - 80, PW - 2 * M, 2);
-  txt(g2, `Squat Angle Trainer ${BUILD}  ·  generato il ${new Date().toLocaleString("it-IT")}  ·  documento interno`, M, PH - 46, 14, SUB);
+  note.forEach(([h, s], k) => { const w = (PW - 2 * M - 64) / 3, x = M + (k % 3) * (w + 32), yy = y2 + Math.floor(k / 3) * 112;
+    txt(g2, h, x, yy, 16, INK, 500); font(g2, 15); const words = s.split(" "); let line = "", ly = yy + 23; for (const wd of words) { if (g2.measureText(line + wd).width > w) { txt(g2, line.trim(), x, ly, 15, MUT); line = ""; ly += 20; } line += wd + " "; } txt(g2, line.trim(), x, ly, 15, MUT); });
+  foot(g2, 2);
 
   const jpg = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(x => ok({ jpg: new Uint8Array(x), w: c.width, h: c.height })), "image/jpeg", 0.9));
   const pag = [await jpg(c1), await jpg(c2)];
   if (a.rim?.length) { // rimbalzi: pagina 3 con tutta la serie
-    const [c3, g3] = white(); top(g3, 3); section(g3, "Tutti i rimbalzi", "in rosso quello delle pagine 1 e 2", 150);
+    const [c3, g3] = white(); top(g3); foot(g3, 3); section(g3, "Tutti i rimbalzi", "in rosso quello delle pagine 1 e 2", 166);
     const cw3 = (PW - 2 * M) / RIM_COL.length, cell = (v, j, yy, px, col) => txt(g3, v, M + j * cw3 + (j ? cw3 - 10 : 0), yy, px, col, 400, j ? "right" : "left");
-    RIM_COL.forEach((h, j) => caps(g3, h, M + j * cw3 + (j ? cw3 - 10 : 0), 200, 11, SUB, j ? "right" : "left"));
+    RIM_COL.forEach((h, j) => cell(h, j, 204, 16, MUT));
     taRimRighe(a).slice(0, 26).forEach((r, i) => { const yy = 218 + 54 * i; g3.fillStyle = LINE; g3.fillRect(M, yy, PW - 2 * M, 1.5); r.forEach((v, j) => cell(v, j, yy + 35, 19, i === a.sel ? RED : j ? INK : MUT)); });
     pag.push(await jpg(c3));
   }

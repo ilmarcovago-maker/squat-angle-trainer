@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="54.12">
+  <meta name="app-build" content="54.13">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="preload" href="vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=54.12">
+  <link rel="stylesheet" href="style.css?v=54.13">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -249,13 +249,11 @@
             <div class="taCanWrap"><canvas id="taCanvas"></canvas><div id="taBusy" class="hidden"></div></div>
             <div id="ta3d"><div class="ta3dPh"><b>Omino 3D</b><span>si apre con la prova</span></div></div>
           </div>
-          <div class="taCtl"><button id="taPrev" aria-label="Frame prima"><svg class="ic"><use href="#i-back"/></svg></button><button id="taPlay">Play</button><button id="taNext" aria-label="Frame dopo"><svg class="ic"><use href="#i-next"/></svg></button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
+          <div class="taCtl"><button id="taPrev" aria-label="Frame prima"><svg class="ic"><use href="#i-back"/></svg></button><button id="taPlay" aria-label="Play"><svg class="ic"><use href="#i-play"/></svg></button><button id="taNext" aria-label="Frame dopo"><svg class="ic"><use href="#i-next"/></svg></button><div class="taSpd"><button data-r="1" class="on">1×</button><button data-r="0.5">½×</button><button data-r="0.25">¼×</button></div><input id="taSlider" type="range" min="0" max="0" value="0"></div>
           <div id="taTime"></div>
           <div class="taCard taCharts">
-            <div class="taSeg"><button data-c="taChart" class="on">Angoli</button><button data-c="taPush">Spinta</button><button data-c="taHip">Anca (trocantere)</button></div>
-            <canvas id="taChart"></canvas>
-            <canvas id="taHip" class="hidden"></canvas>
-            <canvas id="taPush" class="hidden"></canvas>
+            <div class="taSegR"><div class="taSeg"><button data-c="taChart" class="on">Angoli</button><button data-c="taPush">Spinta</button><button data-c="taHip">Anca</button></div><div id="taLeg"></div></div>
+            <div class="taPlot"><canvas id="taChart"></canvas><canvas id="taHip" class="hidden"></canvas><canvas id="taPush" class="hidden"></canvas><div id="taVals" class="hidden"></div></div>
           </div>
           <div id="taRim" class="taSec hidden"><h3 id="taRimT"></h3><div id="taRimBox"></div></div>
           <div class="taGrid2">
@@ -268,6 +266,6 @@
 
     <div id="toast" class="hidden" role="status"><span></span><button></button></div>
   </main>
-  <script type="module" src="app.js?v=54.12"></script>
+  <script type="module" src="app.js?v=54.13"></script>
 </body>
 </html>
