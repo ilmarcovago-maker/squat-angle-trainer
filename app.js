@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.10";
+const BUILD = "54.11";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -2228,7 +2228,7 @@ async function taVideo(prova) {
   taCanvas.width = taVid.videoWidth; taCanvas.height = taVid.videoHeight;
 }
 // Punta del piede dall'immagine (piede.js). Durante l'analisi si tiene per ogni fotogramma un ritaglio grigio attorno al piede (il riquadro cresce e basta:
-// il suolo resta dentro); alla fine piede.js segue la scarpa e punta e tallone delle righe diventano quelli veri. Se non ci riesce restano quelli del modello.
+// il suolo resta dentro); alla fine piede.js segue la scarpa, ne ricostruisce la sagoma e punta, tallone e malleolo delle righe diventano quelli veri. Se non ci riesce restano quelli del modello.
 const PIE_MEM = 60e6; // byte di ritagli per una prova: se ne servirebbero di più si rimpiccioliscono
 function pieRitagli(C, O, W, H, n, tipo) { // C, O = punti del lato camera e dell'altro
   const fr = Array(n).fill(null), lm = Array(n).fill(null), tib = []; let k = 0, B = null, mem = 0;
@@ -2242,7 +2242,7 @@ function pieRitagli(C, O, W, H, n, tipo) { // C, O = punti del lato camera e del
     const d = pieFoto(v, x0, y0, w, h, k), g = new Uint8Array(w * h); for (let a = 0, o = 0; a < g.length; a++, o += 4) g[a] = (77 * d[o] + 150 * d[o + 1] + 29 * d[o + 2]) >> 8;
     fr[i] = { g, w, h, x0, y0 }; lm[i] = pieDentro(q, k);
   };
-  return { fr, lm, prendi, fuori: p => pieFuori(p, k) };
+  return { fr, lm, prendi, fuori: p => pieFuori(p, k), lungo: v => Math.round(v / k * 10) / 10 };
 }
 function pieSegui(fr, lm) { // calcolo in un Worker, chiuso subito dopo per liberare la memoria (i ritagli passano senza copia); null = restano i punti del modello
   return new Promise(res => {
@@ -2250,13 +2250,14 @@ function pieSegui(fr, lm) { // calcolo in un Worker, chiuso subito dopo per libe
     try { wk = new Worker(new URL(`./piede.js?v=${BUILD}`, import.meta.url).href, { type: "module" }); wk.onerror = ko; wk.onmessage = e => fine(e.data.r); wk.postMessage({ fr, lm }, fr.filter(Boolean).map(f => f.g.buffer)); } catch (e) { ko(e); }
   });
 }
-async function pieApplica(ana, rit) { // punta e tallone inseguiti → righe: r.p in px del video, r.g = altezza di [punta, tallone] a suolo fermo
+async function pieApplica(ana, rit) { // piede inseguito → righe: r.p[4], r.p[5] = tallone e punta, r.m = malleolo (px del video), r.g = altezza di [punta, tallone] a suolo fermo, r.q = posa della sagoma ana.sag
   const s = await pieSegui(rit.fr, rit.lm); if (!s) return;
-  ana.pie = s.dove; const r1 = v => Math.round(v * 10) / 10, ang = (u, v) => r1(Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI);
+  const g = s.sag; if (g) ana.sag = { P: g.P.map(([x, y, b]) => [rit.lungo(x), rit.lungo(y), Math.round(b * 100) / 100]), h: g.h.map(rit.lungo), dir: g.dir };
+  ana.pie = s.dove; const r1 = v => Math.round(v * 10) / 10, r4 = v => Math.round(v * 1e4) / 1e4, ang = (u, v) => r1(Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI);
   ana.rows.forEach((r, i) => {
-    const t = s.toe[i], h = s.he[i], q = rit.lm[i]; if (!t || !r.p) return;
-    r.p[4] = rit.fuori(h); r.p[5] = rit.fuori(t); r.g = rit.fuori(s.su[i]);
-    if (r.p[2] && r.p[3]) { const tib = [q.kn[0] - q.an[0], q.kn[1] - q.an[1]]; r.a = ang(tib, [t[0] - q.an[0], t[1] - q.an[1]]); r.af = ang(tib, [t[0] - h[0], t[1] - h[1]]); }
+    const t = s.pun[i], h = s.he[i], m = s.mal[i], z = s.pose[i], q = rit.lm[i]; if (!t || !r.p) return;
+    r.p[4] = rit.fuori(h); r.p[5] = rit.fuori(t); r.m = rit.fuori(m); r.g = rit.fuori(s.su[i]); if (g) r.q = [...rit.fuori(z.slice(0, 2)), r4(z[2]), r4(z[3])];
+    if (r.p[2] && r.p[3]) { const tib = [q.kn[0] - m[0], q.kn[1] - m[1]]; r.a = ang(tib, [t[0] - m[0], t[1] - m[1]]); r.af = ang(tib, [t[0] - h[0], t[1] - h[1]]); }
   });
 }
 const taTallone = r => r.g ? r.g[1] : r.p?.[4]?.[1] ?? null; // altezza del tallone in px, a suolo fermo se il piede è stato seguito
@@ -2292,9 +2293,11 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
       const r1 = v => v == null ? null : Math.round(v * 10) / 10;
       row.k = r1(ok.hip && ok.kn && ok.an ? tlAng3(P.hip, P.kn, P.an) : null);
       row.h = r1(ok.sh && ok.hip && ok.kn ? tlAng3(P.sh, P.hip, P.kn) : null);
-      row.a = r1(ok.kn && ok.an && ok.toe ? tlAng3(P.kn, P.an, P.toe) : null);
-      // caviglia tibia-piede (53.0): angolo tra tibia (caviglia→ginocchio) e pianta del piede (tallone→punta); 90° = piede ad angolo retto
-      if (ok.kn && ok.an && ok.he && ok.toe) { const u = [P.kn[0] - P.an[0], P.kn[1] - P.an[1]], v = [P.toe[0] - P.he[0], P.toe[1] - P.he[1]];
+      // Il modello mette la caviglia 3-4 cm sopra il malleolo: qui la correzione media (0,08 tibie più giù e 0,03 più indietro). Dove il piede è seguito vale il malleolo della sagoma
+      if (ok.kn && ok.an) { const d = ok.he && ok.toe && P.toe[0] < P.he[0] ? -1 : 1, x = P.an[0] - P.kn[0], y = P.an[1] - P.kn[1]; P.ma = [P.an[0] + 0.08 * x - d * 0.03 * y, P.an[1] + 0.08 * y + d * 0.03 * x]; row.m = P.ma.map(r1); }
+      row.a = r1(ok.kn && ok.an && ok.toe ? tlAng3(P.kn, P.ma, P.toe) : null);
+      // caviglia tibia-piede (53.0): angolo tra tibia (malleolo→ginocchio) e pianta del piede (tallone→punta); 90° = piede ad angolo retto
+      if (ok.kn && ok.an && ok.he && ok.toe) { const u = [P.kn[0] - P.ma[0], P.kn[1] - P.ma[1]], v = [P.toe[0] - P.he[0], P.toe[1] - P.he[1]];
         row.af = r1(Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))))) * 180 / Math.PI); }
       if (ok.sh && ok.hip) { const fwd = ok.he && ok.toe ? Math.sign(P.toe[0] - P.he[0]) || 1 : 1; row.tr = r1(Math.atan2((P.sh[0] - P.hip[0]) * fwd, P.hip[1] - P.sh[1]) * 180 / Math.PI); }
       row.hy = ok.hip ? r1(P.hip[1]) : null;
@@ -2307,7 +2310,7 @@ async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === pr
   taClean(ana, prova.tibia_cm);
   return ana;
 }
-const TA_V = 5; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
+const TA_V = 6; // versione dell'analisi: le prove analizzate con una versione diversa si rianalizzano
 function taHampel(x, w, floor) { // valore lontano dalla mediana dei vicini (±w frame) → null
   const out = x.slice();
   for (let i = 0; i < x.length; i++) {
@@ -2607,10 +2610,16 @@ async function taLoad(id) {
   taSel = "stc";
   await taGo(prova.ana.ev.stc ?? 0);
 }
+// Sagoma del piede nel fotogramma: S.P = [x, y, quanto segue la piega delle dita] dal centro della scarpa, q = [x, y, rotazione, piega] (stessi conti di piede.js)
+function taSagoma(S, q) {
+  const c = Math.cos(q[2]), s = Math.sin(q[2]), [hx, hy] = S.h;
+  return S.P.map(([x, y, b]) => { const g = -q[3] * b * S.dir, k = Math.cos(g), z = Math.sin(g), X = hx + k * (x - hx) - z * (y - hy), Y = hy + z * (x - hx) + k * (y - hy); return [q[0] + c * X - s * Y, q[1] + s * X + c * Y]; });
+}
 function taDraw() {
-  const R = taCur.ana.rows[taIdx];
+  const R = taCur.ana.rows[taIdx], S = taCur.ana.sag, u = taCanvas.height / 660;
   taCtx.drawImage(taVid, 0, 0, taCanvas.width, taCanvas.height);
-  if (R?.p) drawChain(taCtx, [0, 1, 2, 3, 5].map(i => R.p[i]), taCanvas.height / 660); // piede = malleolo → punta (53.3), niente tallone
+  if (S && R?.q) strokeLine(taCtx, taSagoma(S, R.q), C_OK, 1.2 * u);
+  if (R?.p) drawChain(taCtx, [R.p[0], R.p[1], R.p[2], R.m || R.p[3], R.p[5]], u); // piede = malleolo → punta (53.3), niente tallone
   const ev = evDi(taCur.tipo).find(([k]) => taCur.ana.ev[k] === taIdx);
   const f = v => v == null ? "--" : Math.round(v) + "°";
   const chip = (l, v, c = "") => `<span class="${c}"><small>${l}</small>${v}</span>`;
@@ -3410,7 +3419,7 @@ document.querySelectorAll("[data-tutto]").forEach(b => b.addEventListener("click
 const TG_CURVE = ["t", ...TA_KEYS, "x"];
 function tgProva(p) {
   const { video, frames, frames_col, ana, ...dati } = p; if (!ana?.rows) return { ...dati, analizzata: false }; // anche le analisi di una versione precedente: ana.v dice quale
-  const { rows, ...a } = ana, n = v => typeof v === "number" ? Math.round(v * 1000) / 1000 : v ?? null;
+  const { rows, sag, ...a } = ana, n = v => typeof v === "number" ? Math.round(v * 1000) / 1000 : v ?? null;
   return { ...dati, analizzata: true, ana: { ...a, spinta: taSpinta(ana) ?? null, curve: Object.fromEntries(TG_CURVE.map(c => [c, rows.map(r => n(r[c]))])) } };
 }
 $("tgExp").addEventListener("click", async () => {
