@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.4";
+const BUILD = "54.5";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -1690,9 +1690,11 @@ const SALTI = {
   CMJ1: { ang: null, nome: "CMJ una gamba", breve: "1 gamba", lungo: "Countermovement jump", uno: true },
   DJ: { ang: null, nome: "Drop jump", lungo: "Drop jump", box: 30 }, // box = altezza predefinita in cm
   DJ1: { ang: null, nome: "Drop jump una gamba", breve: "Drop 1 gamba", lungo: "Drop jump", uno: true, box: 15 },
+  RJ: { ang: null, nome: "Rimbalzi 10/5", lungo: "Rimbalzi 10/5", rim: true, sec: 12 }, // sec = durata della registrazione
 };
 const conAng = tipo => !SALTI[tipo] || SALTI[tipo].ang != null; // SJ: partenza ad angolo controllato
-const unaGamba = tipo => !!SALTI[tipo]?.uno, colBox = tipo => !!SALTI[tipo]?.box;
+const unaGamba = tipo => !!SALTI[tipo]?.uno, colBox = tipo => !!SALTI[tipo]?.box, aRimbalzi = tipo => !!SALTI[tipo]?.rim;
+const conCon = tipo => colBox(tipo) || aRimbalzi(tipo); // salti con un contatto prima della spinta
 const conMis = tipo => !unaGamba(tipo) && !colBox(tipo); // tibia e femore si misurano solo con i due piedi fermi sulle pedane
 const boxDi = tipo => colBox(tipo) ? testCfg.box?.[tipo] ?? SALTI[tipo].box : null;
 let testAthlete = null;
@@ -1720,7 +1722,8 @@ function tsRender() {
   document.querySelectorAll("#tsLato button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.lato));
   const cmj = !conAng(testCfg.tipo), uno = unaGamba(testCfg.tipo), box = boxDi(testCfg.tipo);
   $("tsAngBox").classList.toggle("hidden", cmj && !box); $("tsAngT").textContent = box ? "altezza del box" : "partenza del ginocchio";
-  $("tsPos").textContent = box ? "Box subito dietro le pedane. iPad di lato, a circa 3 m: box, pedane e atleta tutti dentro l'inquadratura, anche in volo. Tempo di contatto e RSI si leggono dalle pedane." : TS_POS;
+  $("tsPosT").textContent = aRimbalzi(testCfg.tipo) ? "Esecuzione" : "Posizione";
+  $("tsPos").textContent = box ? "Box subito dietro le pedane. iPad di lato, a circa 3 m: box, pedane e atleta tutti dentro l'inquadratura, anche in volo. Tempo di contatto e RSI si leggono dalle pedane." : aRimbalzi(testCfg.tipo) ? "Mani sui fianchi: un CMJ, poi 10 rimbalzi di fila, più alti possibile e col contatto più breve possibile. La registrazione dura 12 secondi. Tempo di contatto e RSI si leggono dalle pedane." : TS_POS;
   document.querySelectorAll("#tsLato button").forEach(b => { b.textContent = (b.dataset.v === "DX" ? "Destr" : "Sinistr") + (uno ? "a" : "o"); });
   $("tsLatoT").textContent = uno ? "Gamba che salta, verso l'iPad" : "Lato verso l'iPad";
   $("tsAng").textContent = box ? box + " cm" : testCfg.ang + "°";
@@ -1992,10 +1995,10 @@ function testFrame(lm, t) {
   if (!conAng(testCfg.tipo)) {
     if (tl.state === "cmj") {
       if (tl.tVai == null) tl.tVai = t;
-      const left = TL_CMJ_REC - (t - tl.tVai);
+      const left = (SALTI[testCfg.tipo].sec || TL_CMJ_REC) - (t - tl.tVai);
       tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
       if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", `Salvata  ·  ${tipoTxt(testCfg.tipo)}`); tlFine(); }
-    } else if (tl.state === "pos") tlSet("grey", lm ? colBox(testCfg.tipo) ? "Fermo sul box, tocca Registra" : "Quando è pronto, tocca Registra" : "Atleta non trovato");
+    } else if (tl.state === "pos") tlSet("grey", lm ? colBox(testCfg.tipo) ? "Fermo sul box, tocca Registra" : aRimbalzi(testCfg.tipo) ? "Fermo sulle pedane, tocca Registra: 12 secondi" : "Quando è pronto, tocca Registra" : "Atleta non trovato");
     return;
   }
   const target = testCfg.ang;
@@ -2102,7 +2105,7 @@ function lvMotion(e) {
 const TA_EV = [["ini", "Inizio"], ["stc", "Stacco"], ["att", "Atterraggio"], ["amm", "Fine ammort."]];
 // Drop jump: contatto dal box, poi "ini" = punto più basso (da lì parte la spinta), stacco, atterraggio
 const TA_EV_DJ = [["con", "Contatto"], ["ini", "Punto più basso"], ...TA_EV.slice(1)];
-const evDi = tipo => colBox(tipo) ? TA_EV_DJ : TA_EV;
+const evDi = tipo => conCon(tipo) ? TA_EV_DJ : TA_EV;
 const taOv = document.getElementById("taOv"), taCanvas = document.getElementById("taCanvas"), taCtx = taCanvas.getContext("2d");
 const taSlider = document.getElementById("taSlider");
 let taOpen = false, taCur = null, taIdx = 0, taSel = "stc", taVid = null, taUrl = null, taTs = 0;
@@ -2281,15 +2284,20 @@ function taSuolo(ana, y) {
 }
 // Eventi del drop jump. In aria = punta oltre 2,5 cm sulle pedane (sicuro se arriva a 6 cm): prima box e caduta, poi contatto breve, poi il salto.
 // Tra le coppie "in aria, contatto ≤0,8 s, in aria 0,15-0,9 s" vale quella col salto più alto dell'anca.
-function taEventsDj(ana) {
-  const R = ana.rows, n = R.length, fps = ana.fps, s = ana.cmPx || 0.33, ev = { con: null, ini: null, stc: null, att: null, amm: null };
-  const hy = R.map(r => r.hy), g0 = taSuolo(ana, R.map(r => r.ty)), up = i => R[i].ty == null || g0 == null ? null : (g0 - R[i].ty) * s;
+function taAria(ana) {
+  const R = ana.rows, n = R.length, s = ana.cmPx || 0.33, g0 = taSuolo(ana, R.map(r => r.ty)), up = i => R[i].ty == null || g0 == null ? null : (g0 - R[i].ty) * s;
   const air = []; // [primo, ultimo] frame oltre 2,5 cm con almeno 3 frame oltre 6
   for (let i = 0; i < n; i++) {
     if (!((up(i) ?? 0) > 2.5)) continue;
     let j = i, alti = 0; while (j < n && (up(j) == null || up(j) > 2.5)) { if (up(j) >= 6) alti++; j++; }
     if (alti >= 3) air.push([i, j - 1]); i = j;
   }
+  return air;
+}
+const taBasso = (R, a, b) => { let m = a; for (let i = a; i <= b; i++) if (R[i].hy != null && (R[m].hy == null || R[i].hy > R[m].hy)) m = i; return m; }; // anca più bassa tra a e b
+const taDubbio = (R, ev) => [ev.stc, ev.att].some(i => R[i].k != null && R[i].k < 140) ? "Stacco/atterraggio da controllare (ginocchio piegato)" : null;
+function taEventsDj(ana) {
+  const R = ana.rows, n = R.length, fps = ana.fps, ev = { con: null, ini: null, stc: null, att: null, amm: null }, hy = R.map(r => r.hy), air = taAria(ana);
   const alto = ([a, b]) => { let m = null; for (let i = a; i <= b; i++) if (hy[i] != null) m = m == null ? hy[i] : Math.min(m, hy[i]); return m ?? Infinity; };
   let best = null;
   for (let q = 1; q < air.length; q++) {
@@ -2299,10 +2307,28 @@ function taEventsDj(ana) {
   ana.warn = null;
   if (!best) { ana.warn = "Contatto e salto non trovati: segna gli eventi a mano"; return ev; }
   ev.con = best.c; ev.stc = best.v[0]; ev.att = best.v[1] + 1;
-  const basso = (a, b) => { let m = a; for (let i = a; i <= b; i++) if (hy[i] != null && (hy[m] == null || hy[i] > hy[m])) m = i; return m; };
-  ev.ini = basso(ev.con, ev.stc); ev.amm = basso(ev.att, Math.min(n - 1, ev.att + Math.round(fps)));
-  if ([ev.stc, ev.att].some(i => R[i].k != null && R[i].k < 140)) ana.warn = "Stacco/atterraggio da controllare (ginocchio piegato)";
+  ev.ini = taBasso(R, ev.con, ev.stc); ev.amm = taBasso(R, ev.att, Math.min(n - 1, ev.att + Math.round(fps)));
+  ana.warn = taDubbio(R, ev);
   return ev;
+}
+// Rimbalzi: la serie più lunga di voli separati da contatti ≤0,6 s. Il primo volo è il CMJ, ogni contatto seguente apre un rimbalzo.
+// ana.rim = [{ev, auto}], ana.sel = rimbalzo mostrato (all'inizio il più alto); ana.ev è l'oggetto di quel rimbalzo, quindi le correzioni a mano restano lì.
+function taRimbalzi(ana) {
+  const R = ana.rows, n = R.length, fps = ana.fps, air = taAria(ana).filter(([a, b]) => a > 0 && b < n - 1 && (b - a + 1) / fps >= 0.15 && (b - a + 1) / fps <= 0.9);
+  let best = [], run = [];
+  for (const v of air) { const gap = run.length ? (v[0] - run[run.length - 1][1] - 1) / fps : 9; if (gap > 0.6) run = [v]; else run.push(v); if (run.length > best.length) best = run.slice(); }
+  ana.rim = best.slice(1).map(([a, b], i) => {
+    const con = best[i][1] + 1, att = b + 1, fine = i + 2 < best.length ? best[i + 2][0] - 1 : Math.min(n - 1, att + Math.round(fps));
+    const ev = { con, ini: taBasso(R, con, a), stc: a, att, amm: taBasso(R, att, Math.max(att, fine)) };
+    return { ev, auto: { ...ev } };
+  });
+  const h = ana.rim.map(r => r.ev.att - r.ev.stc);
+  taRimSel(ana, h.length ? h.indexOf(Math.max(...h)) : null);
+}
+function taRimSel(ana, i) {
+  const r = ana.rim[i]; ana.sel = r ? i : null;
+  ana.ev = r ? r.ev : { con: null, ini: null, stc: null, att: null, amm: null }; ana.auto = r ? r.auto : { ...ana.ev };
+  ana.warn = r ? taDubbio(ana.rows, r.ev) : "Rimbalzi non trovati: segna gli eventi a mano"; ana.res = taResults(ana);
 }
 function taResults(ana) {
   const R = ana.rows, e = ana.ev, t = i => i == null ? null : R[i].t;
@@ -2357,9 +2383,9 @@ async function taRenderList(sel) {
   if (!list.length) { box.insertAdjacentHTML("beforeend", `<p class='taEmpty'>Nessuna prova ${taDay === oggi ? "oggi" : "in questo giorno"}</p>`); return list; }
   list.forEach((p, i) => {
     const b = document.createElement("button");
-    const h = p.ana?.res?.altezza_cm;
+    const h = p.ana?.res?.altezza_cm, nr = p.ana?.rim?.length;
     b.className = "taItem" + (p.client_id === sel ? " on" : "") + (p.scartata ? " scart" : "");
-    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${tipoTxt(p.tipo, p.ang_obiettivo)}${unaGamba(p.tipo) ? " " + p.lato.toLowerCase() : ""}<small>${p.scartata ? "scartata" : ""}${h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
+    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${tipoTxt(p.tipo, p.ang_obiettivo)}${unaGamba(p.tipo) ? " " + p.lato.toLowerCase() : ""}<small>${p.scartata ? "scartata" : ""}${nr ? (p.scartata ? " · " : "") + nr + " rimbalzi" : h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
     b.addEventListener("click", () => taLoad(p.client_id));
     box.appendChild(b);
   });
@@ -2378,7 +2404,8 @@ async function taLoad(id) {
   }
   taHeadRender(prova);
   const busy = document.getElementById("taBusy");
-  for (const id of ["taRes", "taTabBox", "taEv"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
+  $("taRim").classList.add("hidden");
+  for (const id of ["taRes", "taTabBox", "taEv", "taRimBox"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
   if (!prova.video) { busy.textContent = "Questa prova non ha il video"; busy.classList.remove("hidden"); return; }
   busy.textContent = "Apro il video…"; busy.classList.remove("hidden");
   try {
@@ -2387,7 +2414,7 @@ async function taLoad(id) {
     if (!prova.ana?.rows || prova.ana.v !== TA_V) { // prova mai analizzata o analizzata con la versione vecchia
       if (!landmarker) { busy.textContent = "Carico il modello…"; await loadModel(); }
       const ana = await taAnalyze(prova);
-      ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana);
+      if (aRimbalzi(prova.tipo)) taRimbalzi(ana); else { ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana); }
       prova.ana = ana; taEsito(prova); await taSaveAna(prova); taRenderList(id);
     } else if (!("live_valida" in prova)) { taEsito(prova); await taSaveAna(prova); taRenderList(id); } // prove già analizzate: esito dal video una volta
     taHeadRender(prova);
@@ -2449,7 +2476,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   // stessa scala del video: la tibia 3D del modello viene portata alla tibia misurata dell'atleta
   const wTib = taMed(R.filter(r => r.w).map(r => Math.hypot(r.w[3] - r.w[6], r.w[4] - r.w[7], r.w[5] - r.w[8])));
   const ks = taCur.tibia_cm && wTib ? taCur.tibia_cm / 100 / wTib : 1;
-  const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), dj = colBox(taCur.tipo),
+  const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), dj = conCon(taCur.tipo),
     gT = dj ? taSuolo(a, R.map(q => q.ty)) : taMed(first.map(q => q.ty)), gH = dj ? taSuolo(a, R.map(q => q.p?.[4]?.[1])) : taMed(first.map(q => q.p?.[4]?.[1]).filter(v => v != null));
   let floorY = null;
   // piede a misura fissa (53.2): lunghezze tallone e pianta = mediana della prova; direzione dal video (lato camera), lisciata ±2 frame
@@ -2818,16 +2845,36 @@ function taRenderEv() {
   const r = a.res;
   const ang = (i, key) => i == null || R[i][key] == null ? "--" : Math.round(R[i][key]) + "°";
   const u = (v, unit) => v == null ? "--" : `${String(v).replace(".", ",")}<small>${unit}</small>`;
-  const kpi = colBox(taCur.tipo) ? [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Ginocchio al contatto", ang(a.ev.con, "k")],
+  const kpi = conCon(taCur.tipo) ? [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Ginocchio al contatto", ang(a.ev.con, "k")],
     ["#ff9f0a", "Ginocchio nel punto più basso", ang(a.ev.ini, "k")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]] : [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Spinta", u(r.spinta_ms, "ms")],
     ["#ff9f0a", "Ammortizzazione", u(r.ammort_ms, "ms")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]];
   const html = (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi">${kpi.map(([c, l, v]) => `<div style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
   const tab = `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th><th>Tempo</th></tr>` +
     EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
+  taRimUi(a);
   const rb = document.getElementById("taRes"), tb = document.getElementById("taTabBox");
   if (rb._h !== html) { rb.innerHTML = html; rb._h = html; } // niente ridisegno se non cambia (il play chiama ogni frame)
   if (tb._h !== tab) { tb.innerHTML = tab; tb._h = tab; }
 }
+// Rimbalzi 10/5: una riga per rimbalzo, tocco = tutto il report passa a quel rimbalzo
+const RIM_COL = ["Rimbalzo", "Altezza", "Gin. al contatto", "Gin. più basso", "Apertura caviglia", "Inizio"];
+function taRimRighe(a) {
+  const R = a.rows, c = v => String(v).replace(".", ","), g = (i, k) => i == null || R[i][k] == null ? null : R[i][k], d = v => v == null ? "--" : `${Math.round(v)}°`;
+  return a.rim.map(({ ev: e }, i) => {
+    const h = taResults({ rows: R, ev: e }).altezza_cm, c0 = g(e.ini, "a"), c1 = g(e.stc, "a");
+    return [String(i + 1), h == null ? "--" : `${c(h)} cm`, d(g(e.con, "k")), d(g(e.ini, "k")), c0 == null || c1 == null ? "--" : d(c1 - c0), e.con == null ? "--" : `${c(R[e.con].t.toFixed(2))} s`];
+  });
+}
+function taRimUi(a) {
+  const box = $("taRim"); box.classList.toggle("hidden", !a.rim?.length); if (!a.rim?.length) return;
+  $("taRimT").textContent = `Rimbalzi · ${a.rim.length} trovati, il report mostra il ${a.sel + 1}`;
+  const h = `<table class="taTab"><tr>${RIM_COL.map(x => `<th>${x}</th>`).join("")}</tr>${taRimRighe(a).map((r, i) => `<tr data-i="${i}" class="${i === a.sel ? "on" : ""}">${r.map(x => `<td>${x}</td>`).join("")}</tr>`).join("")}</table>`, el = $("taRimBox");
+  if (el._h !== h) { el.innerHTML = h; el._h = h; }
+}
+$("taRimBox").addEventListener("click", async e => {
+  const tr = e.target.closest("tr[data-i]"), p = taCur; if (!tr || !p?.ana?.rim) return;
+  taStop(); taRimSel(p.ana, +tr.dataset.i); await taGo(p.ana.ev.stc ?? 0);
+});
 document.getElementById("taEv").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !taCur?.ana) return;
   if (b.id === "taMove") {
@@ -2936,7 +2983,7 @@ async function taPdf() {
   const tipo = tipoLungo(p.tipo, p.ang_obiettivo, p.box_cm);
   // fotogrammi della sequenza: inizio, stacco, picco del volo, atterraggio, fine ammortizzazione
   const peak = ev.stc != null && ev.att != null ? Math.round((ev.stc + ev.att) / 2) : null;
-  const dj = colBox(p.tipo), seq = dj ? [["Contatto", ev.con], ["Punto più basso", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att]].filter(s => s[1] != null) : [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
+  const dj = conCon(p.tipo), seq = dj ? [["Contatto", ev.con], ["Punto più basso", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att]].filter(s => s[1] != null) : [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
   const shots = [], slotW = (PW - 2 * M - 4 * 16) / 5, vh = 360;
   for (const [l, i] of seq) {
     await taGo(i);
@@ -2968,7 +3015,7 @@ async function taPdf() {
   const caps = (g, s, x, y, px, col, al = "left") => { font(g, px, 500); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; if (g.letterSpacing !== undefined) g.letterSpacing = "2px"; g.fillText(s.toUpperCase(), x, y); if (g.letterSpacing !== undefined) g.letterSpacing = "0px"; };
   const top = (g, n) => {
     g.fillStyle = RED; g.fillRect(0, 0, PW, 10);
-    caps(g, "AC Monza · Performance", M, 64, 14, MUT); caps(g, `Report salto · ${n}/2`, PW - M, 64, 14, MUT, "right");
+    caps(g, "AC Monza · Performance", M, 64, 14, MUT); caps(g, `Report salto · ${n}/${a.rim?.length ? 3 : 2}`, PW - M, 64, 14, MUT, "right");
     g.fillStyle = LINE; g.fillRect(M, 84, PW - 2 * M, 2);
   };
   const tile = (g, x, y, w, h, r = 18) => { g.fillStyle = DARK; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
@@ -2976,7 +3023,7 @@ async function taPdf() {
   const section = (g, title, sub, y) => { txt(g, title, M, y, 26, INK, 500); if (sub) { font(g, 26, 500); txt(g, sub, M + g.measureText(title).width + 16, y, 16, SUB); } };
   // pagina 1
   const [c1, g1] = white(); top(g1, 1);
-  caps(g1, `Report salto · ${conAng(p.tipo) ? `Squat jump ${p.ang_obiettivo}°` : SALTI[p.tipo].nome}${p.box_cm ? ` · box ${p.box_cm} cm` : ""}`, M, 140, 16, RED);
+  caps(g1, `Report salto · ${conAng(p.tipo) ? `Squat jump ${p.ang_obiettivo}°` : SALTI[p.tipo].nome}${p.box_cm ? ` · box ${p.box_cm} cm` : ""}${a.rim?.length ? ` · rimbalzo ${a.sel + 1} di ${a.rim.length}` : ""}`, M, 140, 16, RED);
   txt(g1, p.atleta || "Atleta", M, 206, 62, INK);
   txt(g1, `${latoTxt(p.tipo, p.lato).replace(/^./, c => c.toUpperCase())}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
   // numeri: altezza grande in scuro + 4 schede chiare
@@ -3042,7 +3089,15 @@ async function taPdf() {
   txt(g2, `Squat Angle Trainer ${BUILD}  ·  generato il ${new Date().toLocaleString("it-IT")}  ·  documento interno`, M, PH - 46, 14, SUB);
 
   const jpg = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(x => ok({ jpg: new Uint8Array(x), w: c.width, h: c.height })), "image/jpeg", 0.9));
-  return pdfBuild([await jpg(c1), await jpg(c2)]);
+  const pag = [await jpg(c1), await jpg(c2)];
+  if (a.rim?.length) { // rimbalzi: pagina 3 con tutta la serie
+    const [c3, g3] = white(); top(g3, 3); section(g3, "Tutti i rimbalzi", "in rosso quello delle pagine 1 e 2", 150);
+    const cw3 = (PW - 2 * M) / RIM_COL.length, cell = (v, j, yy, px, col) => txt(g3, v, M + j * cw3 + (j ? cw3 - 10 : 0), yy, px, col, 400, j ? "right" : "left");
+    RIM_COL.forEach((h, j) => caps(g3, h, M + j * cw3 + (j ? cw3 - 10 : 0), 200, 11, SUB, j ? "right" : "left"));
+    taRimRighe(a).slice(0, 26).forEach((r, i) => { const yy = 218 + 54 * i; g3.fillStyle = LINE; g3.fillRect(M, yy, PW - 2 * M, 1.5); r.forEach((v, j) => cell(v, j, yy + 35, 19, i === a.sel ? RED : j ? INK : MUT)); });
+    pag.push(await jpg(c3));
+  }
+  return pdfBuild(pag);
 }
 document.getElementById("taPdf").addEventListener("click", async e => {
   const b = e.currentTarget, p = taCur; if (!p?.ana?.res || b.disabled) return;
