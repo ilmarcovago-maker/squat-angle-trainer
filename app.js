@@ -30,6 +30,18 @@ const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const num = (v, d = 2) => v == null || !isFinite(v) ? "–" : Number(v).toFixed(d).replace(".", ","); // numeri all'italiana (solo a schermo)
 const cm1 = v => num(v, 1).replace(",0", ""); // 40,3 · 41
+// Campi numerici larghi quanto il numero scritto (Safari non lo fa da solo)
+const FIT = ["barIn", "tibiaIn", "femIn", "bodyIn", "tsTibia", "tsFem", "tsArto"].map($), fitC = document.createElement("canvas").getContext("2d");
+function fitIns() {
+  for (const el of FIT) {
+    el.classList.toggle("lungo", el.value.length > 4); // 142,5
+    const s = getComputedStyle(el); fitC.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const w = Math.ceil(fitC.measureText(el.value || el.placeholder || "0").width + 2);
+    el.style.width = (el === document.activeElement ? Math.max(w, el.clientWidth) : w) + "px"; // mentre si scrive non si stringe
+  }
+}
+for (const ev of ["input", "change", "focusout"]) document.addEventListener(ev, e => { if (FIT.includes(e.target)) setTimeout(fitIns); });
+addEventListener("resize", fitIns);
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const isToday = ts => new Date(ts).toDateString() === new Date().toDateString();
 
@@ -412,7 +424,7 @@ function popEl(el) { el.classList.remove("pop"); void el.offsetWidth; el.classLi
 sessBtn.addEventListener("click", () => {
   // AudioContext creato/sbloccato dentro un gesto utente (obbligatorio su iOS)
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") audioCtx.resume();
+  if (audioCtx.state !== "running") audioCtx.resume(); // anche "interrupted" (iPad bloccato, chiamata)
   if (!active && voiceOn && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("")); // sblocca la voce su iOS
   if (!active && !video.srcObject) { startCam(); return; } // camera spenta o negata: prima quella
   if (!active && !training && !startTraining()) return; // la serie parte dentro un allenamento
@@ -517,7 +529,7 @@ bodyIn.addEventListener("change", () => {
 bindKg("barIn",  BAR_KEY,  () => barKg,  v => { barKg = v; saveProfile({ barKg: v }); }, 400);
 // Bilanciere: ± 2,5 kg (dischi più piccoli tipici)
 function setBar(v, save = true) {
-  barKg = v; document.getElementById("barIn").value = v; localStorage.setItem(BAR_KEY, String(v));
+  barKg = v; document.getElementById("barIn").value = v; fitIns(); localStorage.setItem(BAR_KEY, String(v));
   if (save) saveProfile({ barKg: v });
 }
 function stepBar(d) { setBar(Math.max(0, Math.min(400, Math.round((barKg + d) * 2) / 2))); }
@@ -662,6 +674,7 @@ function renderAthlete() {
   if (document.activeElement !== femIn) femIn.value = pr.femoreCm || "";
   const auto = pr.mis?.src === "pedane"; // pallino verde: misurate con le pedane
   tibiaIn.closest("label").className = auto && pr.tibiaCm ? "auto" : athlete && !pr.tibiaCm ? "miss" : ""; femIn.closest("label").className = auto && pr.femoreCm ? "auto" : "";
+  fitIns();
 }
 // Valori dell'atleta scelto: mai quelli del precedente
 function applyProfile() {
@@ -699,7 +712,7 @@ async function bodyFromMv(id) {
     const row = (await r.json()).find(b => Number(b.peso) > 0);
     if (!row || athlete?.id !== id) return;
     const kg = Math.round(Number(row.peso) * 10) / 10;
-    bodyKg = kg; bodyIn.value = kg; localStorage.setItem(BODY_KEY, String(kg));
+    bodyKg = kg; bodyIn.value = kg; fitIns(); localStorage.setItem(BODY_KEY, String(kg));
     saveProfile({ bodyKg: kg });
     bodyIn.title = "Ultima BIA in MV: " + String(row.data).slice(0, 10);
   } catch {}
@@ -1682,7 +1695,7 @@ function tsRender() {
     if (document.activeElement !== el) el.value = v || "";
     el.disabled = !testAthlete; el.closest("label").classList.toggle("auto", a && !!v);
   }
-  tsArto.placeholder = artoDi(pr) ? cm1(artoDi(pr)) : "–";
+  tsArto.placeholder = artoDi(pr) ? cm1(artoDi(pr)) : "–"; fitIns();
   document.querySelectorAll("#tsTipo button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.tipo));
   document.querySelectorAll("#tsLato button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.lato));
   const cmj = testCfg.tipo === "CMJ";
@@ -1987,7 +2000,7 @@ function testFrame(lm, t) {
 async function testLiveOpen() {
   const msg = $("tsMsg"), go = $("tsGo"), t = m => { msg.textContent = m; };
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); // sbloccato dal tocco (iOS)
-  if (audioCtx.state === "suspended") audioCtx.resume();
+  if (audioCtx.state !== "running") audioCtx.resume(); // anche "interrupted" (iPad bloccato, chiamata)
   lvStart(); // permesso sensori chiesto dentro il tocco (iOS)
   go.disabled = true;
   try { if (!camLive()) { t("Avvio la camera…"); await openCamera(); } }

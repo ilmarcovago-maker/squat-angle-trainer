@@ -111,13 +111,13 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .mis label { padding: 9px 6px 10px 14px; min-width: 0; } .mis label + label { border-left: 1px solid var(--ln); }
 .mis small { display: block; font-size: 13px; color: var(--t2); }
 .mis span { display: flex; align-items: baseline; gap: 3px; } .mis em { font-size: 13px; color: var(--t3); }
-.mis input { width: 4.2ch; font: 650 21px/1.25 var(--num); } @supports (field-sizing: content) { .mis input { width: auto; min-width: 2ch; max-width: 4.6ch; field-sizing: content; } }
+.mis input { width: 3ch; font: 650 21px/1.25 var(--num); } /* larghezza: fitIns() */
 .mis label.auto small::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--grn); vertical-align: 1px; } /* pallino verde = misurata con le pedane */
 .mis label.miss small { color: var(--ora); } /* manca la tibia */
 .load { display: flex; align-items: center; gap: 8px; padding: 12px; }
 .load label { flex: 1; min-width: 0; text-align: center; } .load label span { display: flex; align-items: baseline; justify-content: center; gap: 5px; }
 .load small { display: block; margin-top: 1px; font-size: 13px; color: var(--t2); } .load em { font-size: 18px; font-weight: 600; color: var(--t3); }
-#barIn { width: 3.6ch; font: 700 50px/1 var(--num); letter-spacing: -.035em; text-align: right; field-sizing: content; max-width: 5ch; }
+#barIn { width: 3.6ch; font: 700 50px/1 var(--num); letter-spacing: -.035em; text-align: center; } #barIn.lungo { font-size: 43px; }
 .pars { padding: 4px 6px 4px 16px; } .pars div { display: flex; align-items: center; min-height: 50px; } .pars div + div { border-top: 1px solid var(--ln); }
 .pars small { flex: 1; font-size: 16px; font-weight: 500; } .pars small em { font-size: 13px; color: var(--t3); }
 .pars b { width: 62px; text-align: center; font: 650 21px/1 var(--num); font-variant-numeric: tabular-nums; }
@@ -247,14 +247,14 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 #taEv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #taEv button { min-height: 58px; padding: 6px 12px; border-radius: 16px; background: var(--s3); border: 1px solid transparent; font-size: 15px; font-weight: 600; } #taEv button small { display: block; font-size: 14px; font-weight: 400; color: var(--t2); } #taEv button.on { border-color: var(--ora); background: rgba(255,159,10,.14); } #taEv button.move { grid-column: 1 / -1; background: var(--ora); color: #221400; }
 
 /* ---------- Avviso breve ---------- */
-#toast { position: fixed; left: 50%; bottom: calc(26px + var(--sb)); transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 6px; max-width: min(640px, calc(100% - 32px)); min-height: 58px; padding: 8px 10px 8px 24px; border-radius: 999px; background: #f5f5f7; color: #0b0c0f; font-size: 17px; font-weight: 600; box-shadow: 0 14px 50px rgba(0,0,0,.55); animation: toast .22s ease-out; } #toast span { padding-right: 14px; } #toast button { min-height: 42px; padding: 0 18px; border-radius: 999px; background: rgba(11,12,15,.09); font-weight: 700; } #toast button:empty { display: none; } #toast.ko { background: var(--red); color: #fff; }
-@keyframes toast { from { transform: translate(-50%, 20px); opacity: 0; } }
-#toast.qui { left: calc((100vw - clamp(344px, 33vw, 430px)) / 2); max-width: calc(100vw - clamp(344px, 33vw, 430px) - 28px); border-radius: 30px; }
-main:has(#countdown:not(.hidden)) #toast.qui { bottom: calc(150px + var(--sb)); } main:has(#summary:not(.hidden)) #toast.qui { bottom: auto; top: calc(14px + var(--st)); } main:has(#testLive:not(.hidden)):has(#taOv.hidden) #toast { bottom: auto; top: calc(78px + var(--st)); } /* mai sopra recupero e pulsanti */
+#toast { position: fixed; left: 50%; top: calc(78px + var(--st)); transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(640px, calc(100% - 32px)); min-height: 58px; padding: 8px 10px 8px 24px; border-radius: 999px; background: #f5f5f7; color: #0b0c0f; font-size: 17px; font-weight: 600; box-shadow: 0 14px 50px rgba(0,0,0,.55); animation: toast .22s ease-out; } #toast span { padding-right: 14px; } #toast button { min-height: 42px; padding: 0 18px; border-radius: 999px; background: rgba(11,12,15,.09); font-weight: 700; } #toast button:empty { display: none; } #toast.ko { background: var(--red); color: #fff; }
+@keyframes toast { from { transform: translate(-50%, 14px); opacity: 0; } }
+#toast.qui { top: auto; bottom: calc(26px + var(--sb)); left: calc((100vw - clamp(344px, 33vw, 430px)) / 2); max-width: calc(100vw - clamp(344px, 33vw, 430px) - 28px); border-radius: 30px; }
+main:has(#countdown:not(.hidden)) #toast.qui { bottom: calc(150px + var(--sb)); } main:has(#summary:not(.hidden)) #toast.qui { bottom: auto; top: calc(14px + var(--st)); } /* in allenamento in basso sulla camera, altrove sotto la testata: mai sopra recupero e pulsanti */
 
 /* ---------- iPad in verticale, schermi bassi, telefono ---------- */
 @media (orientation: portrait) {
-  main:has(#testLive:not(.hidden)):has(#taOv.hidden) #toast { left: 62%; } /* a destra dell'angolo */
+  main:has(#testLive:not(.hidden)):has(#taOv.hidden) #toast { left: 62%; max-width: 60%; } /* a destra dell'angolo */
   .hmGrid { grid-template-columns: 1fr 1fr; grid-template-rows: 1.5fr 1fr; } .hm.big { grid-row: auto; grid-column: span 2; }
   .tsBody { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 1fr) auto; }
   #hud b { font-size: clamp(84px, 15vw, 128px); }
@@ -267,7 +267,7 @@ main:has(#countdown:not(.hidden)) #toast.qui { bottom: calc(150px + var(--sb)); 
 @media (orientation: portrait) and (min-width: 701px) { .secHd { flex-wrap: wrap; } .secHd h2 { flex-basis: 100%; } .secHd h2 span { display: inline; margin-left: 8px; } .secHd .bt { flex: 1; } }
 @media (orientation: landscape) and (max-height: 790px) {
   #sidePanel { gap: 9px; padding-top: calc(10px + var(--st)); padding-bottom: calc(10px + var(--sb)); } .pSet { gap: 8px; }
-  #athBtn { padding: 10px 14px; } .ath .ava { width: 48px; height: 48px; } .mis label { padding: 7px 6px 7px 14px; } .load { padding: 9px 10px; } .stp { width: 56px; height: 56px; } #barIn { font-size: 44px; } .pars div { min-height: 46px; } .pars button { height: 44px; } #seriesList li { min-height: 52px; } #sessBtn { min-height: 64px; }
+  #athBtn { padding: 10px 14px; } .ath .ava { width: 48px; height: 48px; } .mis label { padding: 7px 6px 7px 14px; } .load { padding: 9px 10px; } .stp { width: 56px; height: 56px; } #barIn { font-size: 44px; } #barIn.lungo { font-size: 40px; } .pars div { min-height: 46px; } .pars button { height: 44px; } #seriesList li { min-height: 52px; } #sessBtn { min-height: 64px; }
   .quad > div { padding: 13px 18px 12px; } .quad b { font-size: 48px; } #sumBars { height: 124px; } .sumBtns .bt { min-height: 56px; }
 }
 @media (max-width: 700px), (max-height: 500px) { /* telefono, anche girato: il pannello scorre, il resoconto prende tutto lo schermo */
