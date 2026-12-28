@@ -5,7 +5,7 @@ import { FilesetResolver, PoseLandmarker }
 // Pagina e codice devono essere della stessa versione: se in cache resta una pagina vecchia mentre il codice
 // è nuovo, l'app si bloccherebbe. 1° tentativo: ricarica. 2°: svuota la cache dell'app (non le serie) e
 // ricarica. 3°: messaggio. È il primo controllo: prima di toccare qualsiasi elemento della pagina.
-const BUILD = "54.4";
+const BUILD = "54.6";
 if (document.querySelector('meta[name="app-build"]')?.content !== BUILD) {
   const n = Number(sessionStorage.getItem("sat_rl") || 0);
   sessionStorage.setItem("sat_rl", String(n + 1));
@@ -52,7 +52,7 @@ let toastT = 0, toastOn = null;
 function toast(txt, { btn = "", on = null, ms = 3500, ko = false } = {}) {
   const el = $("toast");
   el.querySelector("span").textContent = txt; el.querySelector("button").textContent = btn;
-  const sopra = ["modeScreen", "testScreen", "anaOverlay", "taOv", "athOverlay", "serOverlay", "setBox"].some(id => !$(id).classList.contains("hidden"));
+  const sopra = ["modeScreen", "testScreen", "anaOverlay", "taOv", "tgOv", "athOverlay", "serOverlay", "setBox"].some(id => !$(id).classList.contains("hidden"));
   el.classList.toggle("ko", ko); el.classList.toggle("qui", !sopra); el.classList.remove("hidden"); toastOn = on; // in allenamento sta sulla camera, mai sul pannello
   el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
   clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms);
@@ -1599,7 +1599,7 @@ function processFrame(now, meta) {
     frameT += dMt > 0 && dMt < 0.5 ? dMt : (lastClk ? Math.max(clk - lastClk, 1e-3) : 0);
     lastMT = mt; lastClk = clk;
     // Prove aperte o camera coperta: la camera in diretta si ferma PRIMA del modello (il modello segue un video alla volta)
-    if (taOpen || (!testOn && covered())) { paused = true; schedule(); return; }
+    if (taOpen || tgOpen || (!testOn && covered())) { paused = true; schedule(); return; }
     if (paused) { paused = false; angleFilter.reset(); hipFilter.reset(); filterSide = null; segBuf = []; fpsCount = 0; fpsT0 = performance.now(); }
     if (!landmarker) { ctx.drawImage(video, 0, 0, canvas.width, canvas.height); schedule(); return; } // il modello sta ancora caricando: intanto si vede la camera
     const useRoi = roi.on && !testOn; // nel TEST niente area di analisi: frame intero
@@ -1674,7 +1674,7 @@ async function keepAwake() {
 }
 // iOS/Chrome rilasciano il lock quando l'app va in background: lo riprendo al ritorno
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !wakeLock && video.srcObject) keepAwake();
+  if (document.visibilityState === "visible" && !wakeLock && (video.srcObject || bg.on)) keepAwake();
 });
 
 // ---------- TEST · preparazione ----------
@@ -1690,9 +1690,11 @@ const SALTI = {
   CMJ1: { ang: null, nome: "CMJ una gamba", breve: "1 gamba", lungo: "Countermovement jump", uno: true },
   DJ: { ang: null, nome: "Drop jump", lungo: "Drop jump", box: 30 }, // box = altezza predefinita in cm
   DJ1: { ang: null, nome: "Drop jump una gamba", breve: "Drop 1 gamba", lungo: "Drop jump", uno: true, box: 15 },
+  RJ: { ang: null, nome: "Rimbalzi 10/5", lungo: "Rimbalzi 10/5", rim: true, sec: 12 }, // sec = durata della registrazione
 };
 const conAng = tipo => !SALTI[tipo] || SALTI[tipo].ang != null; // SJ: partenza ad angolo controllato
-const unaGamba = tipo => !!SALTI[tipo]?.uno, colBox = tipo => !!SALTI[tipo]?.box;
+const unaGamba = tipo => !!SALTI[tipo]?.uno, colBox = tipo => !!SALTI[tipo]?.box, aRimbalzi = tipo => !!SALTI[tipo]?.rim;
+const conCon = tipo => colBox(tipo) || aRimbalzi(tipo); // salti con un contatto prima della spinta
 const conMis = tipo => !unaGamba(tipo) && !colBox(tipo); // tibia e femore si misurano solo con i due piedi fermi sulle pedane
 const boxDi = tipo => colBox(tipo) ? testCfg.box?.[tipo] ?? SALTI[tipo].box : null;
 let testAthlete = null;
@@ -1720,7 +1722,8 @@ function tsRender() {
   document.querySelectorAll("#tsLato button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.lato));
   const cmj = !conAng(testCfg.tipo), uno = unaGamba(testCfg.tipo), box = boxDi(testCfg.tipo);
   $("tsAngBox").classList.toggle("hidden", cmj && !box); $("tsAngT").textContent = box ? "altezza del box" : "partenza del ginocchio";
-  $("tsPos").textContent = box ? "Box subito dietro le pedane. iPad di lato, a circa 3 m: box, pedane e atleta tutti dentro l'inquadratura, anche in volo. Tempo di contatto e RSI si leggono dalle pedane." : TS_POS;
+  $("tsPosT").textContent = aRimbalzi(testCfg.tipo) ? "Esecuzione" : "Posizione";
+  $("tsPos").textContent = box ? "Box subito dietro le pedane. iPad di lato, a circa 3 m: box, pedane e atleta tutti dentro l'inquadratura, anche in volo. Tempo di contatto e RSI si leggono dalle pedane." : aRimbalzi(testCfg.tipo) ? "Mani sui fianchi: un CMJ, poi 10 rimbalzi di fila, più alti possibile e col contatto più breve possibile. La registrazione dura 12 secondi. Tempo di contatto e RSI si leggono dalle pedane." : TS_POS;
   document.querySelectorAll("#tsLato button").forEach(b => { b.textContent = (b.dataset.v === "DX" ? "Destr" : "Sinistr") + (uno ? "a" : "o"); });
   $("tsLatoT").textContent = uno ? "Gamba che salta, verso l'iPad" : "Lato verso l'iPad";
   $("tsAng").textContent = box ? box + " cm" : testCfg.ang + "°";
@@ -1904,7 +1907,7 @@ async function tlSave(valida, motivo) {
 tlDel.addEventListener("click", async () => {
   if (!tl?.id) return;
   const id = tl.id;
-  await tdbTx("readwrite", st => { const g = st.get(id); g.onsuccess = () => { if (g.result) { g.result.scartata = true; st.put(g.result); } }; });
+  await tdbTx("readwrite", st => { const g = st.get(id); g.onsuccess = () => { if (g.result) { g.result.scartata = true; st.put(g.result); } }; }); tgRighe.delete(id);
   tlDel.classList.add("hidden"); toast("Prova scartata"); tlSavedUi();
 });
 tlRec.addEventListener("click", () => { // CMJ: registra TL_CMJ_REC secondi
@@ -1992,10 +1995,10 @@ function testFrame(lm, t) {
   if (!conAng(testCfg.tipo)) {
     if (tl.state === "cmj") {
       if (tl.tVai == null) tl.tVai = t;
-      const left = TL_CMJ_REC - (t - tl.tVai);
+      const left = (SALTI[testCfg.tipo].sec || TL_CMJ_REC) - (t - tl.tVai);
       tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
       if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", `Salvata  ·  ${tipoTxt(testCfg.tipo)}`); tlFine(); }
-    } else if (tl.state === "pos") tlSet("grey", lm ? colBox(testCfg.tipo) ? "Fermo sul box, tocca Registra" : "Quando è pronto, tocca Registra" : "Atleta non trovato");
+    } else if (tl.state === "pos") tlSet("grey", lm ? colBox(testCfg.tipo) ? "Fermo sul box, tocca Registra" : aRimbalzi(testCfg.tipo) ? "Fermo sulle pedane, tocca Registra: 12 secondi" : "Quando è pronto, tocca Registra" : "Atleta non trovato");
     return;
   }
   const target = testCfg.ang;
@@ -2102,10 +2105,10 @@ function lvMotion(e) {
 const TA_EV = [["ini", "Inizio"], ["stc", "Stacco"], ["att", "Atterraggio"], ["amm", "Fine ammort."]];
 // Drop jump: contatto dal box, poi "ini" = punto più basso (da lì parte la spinta), stacco, atterraggio
 const TA_EV_DJ = [["con", "Contatto"], ["ini", "Punto più basso"], ...TA_EV.slice(1)];
-const evDi = tipo => colBox(tipo) ? TA_EV_DJ : TA_EV;
+const evDi = tipo => conCon(tipo) ? TA_EV_DJ : TA_EV;
 const taOv = document.getElementById("taOv"), taCanvas = document.getElementById("taCanvas"), taCtx = taCanvas.getContext("2d");
 const taSlider = document.getElementById("taSlider");
-let taOpen = false, taCur = null, taIdx = 0, taSel = "stc", taVid = null, taUrl = null, taTs = 0;
+let taOpen = false, taCur = null, taIdx = 0, taSel = "stc", taVid = null, taUrl = null, taTs = 0, taAth = null, taFg = false; // taAth = atleta delle prove aperte, taFg = analisi in corso nel report
 
 function taSameDay(iso) { return new Date(iso).toDateString() === new Date().toDateString(); }
 function taMed(a) { const b = a.filter(v => v != null).sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; }
@@ -2119,39 +2122,48 @@ function taSeek(v, t) { // → tempo vero del frame mostrato (mediaTime), null s
     setTimeout(end, 1500);
   });
 }
+function taProg(f) {
+  const busy = $("taBusy"); if (!busy.querySelector("i")) busy.innerHTML = '<span>Analisi del video</span><div class="taBar"><i></i></div>';
+  busy.querySelector("i").style.width = `${Math.round(100 * f)}%`;
+}
+function taNuovoVideo() { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.className = "taVid"; document.body.appendChild(v); return v; }
+async function taApri(v, url) { // carica il file e aspetta che sia leggibile
+  v.src = url;
+  await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error("video non leggibile")); });
+  if (!Number.isFinite(v.duration)) { // webm di MediaRecorder: durata sconosciuta finché non si va in fondo
+    await new Promise(r => { v.ondurationchange = () => Number.isFinite(v.duration) && r(); v.currentTime = 1e9; });
+  }
+}
 async function taVideo(prova) {
   if (taUrl) URL.revokeObjectURL(taUrl);
-  if (!taVid) { taVid = document.createElement("video"); taVid.muted = true; taVid.playsInline = true; taVid.className = "taVid"; document.body.appendChild(taVid);
+  if (!taVid) { taVid = taNuovoVideo();
     taVid.addEventListener("ended", () => { taPlaying = false; document.getElementById("taPlay").textContent = "Play"; }); }
-  taUrl = URL.createObjectURL(prova.video); taVid.src = taUrl;
-  await new Promise((r, j) => { taVid.onloadeddata = r; taVid.onerror = () => j(new Error("video non leggibile")); });
-  if (!Number.isFinite(taVid.duration)) { // webm di MediaRecorder: durata sconosciuta finché non si va in fondo
-    await new Promise(r => { taVid.ondurationchange = () => Number.isFinite(taVid.duration) && r(); taVid.currentTime = 1e9; });
-  }
+  taUrl = URL.createObjectURL(prova.video); await taApri(taVid, taUrl);
   taCanvas.width = taVid.videoWidth; taCanvas.height = taVid.videoHeight;
 }
-async function taAnalyze(prova) {
+// v = elemento video, vivo() = false → si interrompe, prog(0-1) = avanzamento (di base: la prova aperta nel report)
+async function taAnalyze(prova, { v = taVid, vivo = () => taOpen && taCur === prova, prog = taProg } = {}) {
   // Ogni riga = un frame vero del video (numero dal mediaTime): Safari a volte mostra un frame vecchio dopo il seek
   // (soprattutto in fondo al file) → si riprova in un altro punto dello stesso frame; se resta doppio il frame si salta (poi stimato).
-  const fps = prova.video_fps > 0 ? prova.video_fps : 60, n = Math.max(1, Math.floor((taVid.duration - 0.02) * fps));
+  const fps = prova.video_fps > 0 ? prova.video_fps : 60, n = Math.max(1, Math.floor((v.duration - 0.02) * fps));
   const C = TL_IDX[prova.lato || "SX"], O = TL_IDX[prova.lato === "DX" ? "SX" : "DX"], J5 = ["hip", "kn", "an", "he", "toe"];
   const TA_W3 = [...J5.map(k => C[k]), ...J5.map(k => O[k])]; // anca, ginocchio, caviglia, tallone, punta: lato camera, poi l'altro
-  const I = TL_IDX[prova.lato || "SX"], W = taVid.videoWidth, Hh = taVid.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 }));
-  const busy = document.getElementById("taBusy"), seen = new Set();
-  busy.innerHTML = '<span>Analisi del video</span><div class="taBar"><i></i></div>'; const bar = busy.querySelector("i");
+  const I = TL_IDX[prova.lato || "SX"], W = v.videoWidth, Hh = v.videoHeight, rows = Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) / fps * 1000) / 1000 }));
+  const seen = new Set(); prog(0);
   let doppi = 0;
   for (let i = 0; i < n; i++) {
-    if (!taOpen || taCur !== prova) throw new Error("annullata");
+    if (!vivo()) throw new Error("annullata");
     let fi = null;
     for (const off of [0.5, 0.3, 0.7]) {
-      const mt = await taSeek(taVid, (i + off) / fps);
+      const mt = await taSeek(v, (i + off) / fps);
       const k = mt == null ? i : Math.round(mt * fps);
       if (k >= 0 && k < n && !seen.has(k)) { fi = k; break; }
     }
     if (fi == null) { doppi++; continue; }
     seen.add(fi);
+    if (!vivo()) throw new Error("annullata"); // ricontrollo dopo l'attesa: il modello segue un video alla volta
     taTs = Math.max(taTs + 1, performance.now());
-    const res = landmarker.detectForVideo(taVid, taTs), lm = res.landmarks?.[0], wl = res.worldLandmarks?.[0];
+    const res = landmarker.detectForVideo(v, taTs), lm = res.landmarks?.[0], wl = res.worldLandmarks?.[0];
     const row = rows[fi];
     if (wl) row.w = TA_W3.flatMap(j => [wl[j].x, wl[j].y, wl[j].z]); // gamba 3D (metri, origine tra le anche): lato camera poi l'altro
     if (lm) {
@@ -2168,7 +2180,7 @@ async function taAnalyze(prova) {
       row.hy = ok.hip ? r1(P.hip[1]) : null;
       row.p = Object.keys(I).map(k => ok[k] ? [Math.round(P[k][0]), Math.round(P[k][1])] : null); // spalla, anca, ginocchio, caviglia, tallone, punta
     }
-    if (i % 5 === 0) bar.style.width = `${Math.round(100 * i / n)}%`;
+    if (i % 5 === 0) prog(i / n);
   }
   const ana = { fps, rows, doppi };
   taClean(ana, prova.tibia_cm);
@@ -2281,15 +2293,20 @@ function taSuolo(ana, y) {
 }
 // Eventi del drop jump. In aria = punta oltre 2,5 cm sulle pedane (sicuro se arriva a 6 cm): prima box e caduta, poi contatto breve, poi il salto.
 // Tra le coppie "in aria, contatto ≤0,8 s, in aria 0,15-0,9 s" vale quella col salto più alto dell'anca.
-function taEventsDj(ana) {
-  const R = ana.rows, n = R.length, fps = ana.fps, s = ana.cmPx || 0.33, ev = { con: null, ini: null, stc: null, att: null, amm: null };
-  const hy = R.map(r => r.hy), g0 = taSuolo(ana, R.map(r => r.ty)), up = i => R[i].ty == null || g0 == null ? null : (g0 - R[i].ty) * s;
+function taAria(ana) {
+  const R = ana.rows, n = R.length, s = ana.cmPx || 0.33, g0 = taSuolo(ana, R.map(r => r.ty)), up = i => R[i].ty == null || g0 == null ? null : (g0 - R[i].ty) * s;
   const air = []; // [primo, ultimo] frame oltre 2,5 cm con almeno 3 frame oltre 6
   for (let i = 0; i < n; i++) {
     if (!((up(i) ?? 0) > 2.5)) continue;
     let j = i, alti = 0; while (j < n && (up(j) == null || up(j) > 2.5)) { if (up(j) >= 6) alti++; j++; }
     if (alti >= 3) air.push([i, j - 1]); i = j;
   }
+  return air;
+}
+const taBasso = (R, a, b) => { let m = a; for (let i = a; i <= b; i++) if (R[i].hy != null && (R[m].hy == null || R[i].hy > R[m].hy)) m = i; return m; }; // anca più bassa tra a e b
+const taDubbio = (R, ev) => [ev.stc, ev.att].some(i => R[i].k != null && R[i].k < 140) ? "Stacco/atterraggio da controllare (ginocchio piegato)" : null;
+function taEventsDj(ana) {
+  const R = ana.rows, n = R.length, fps = ana.fps, ev = { con: null, ini: null, stc: null, att: null, amm: null }, hy = R.map(r => r.hy), air = taAria(ana);
   const alto = ([a, b]) => { let m = null; for (let i = a; i <= b; i++) if (hy[i] != null) m = m == null ? hy[i] : Math.min(m, hy[i]); return m ?? Infinity; };
   let best = null;
   for (let q = 1; q < air.length; q++) {
@@ -2299,10 +2316,28 @@ function taEventsDj(ana) {
   ana.warn = null;
   if (!best) { ana.warn = "Contatto e salto non trovati: segna gli eventi a mano"; return ev; }
   ev.con = best.c; ev.stc = best.v[0]; ev.att = best.v[1] + 1;
-  const basso = (a, b) => { let m = a; for (let i = a; i <= b; i++) if (hy[i] != null && (hy[m] == null || hy[i] > hy[m])) m = i; return m; };
-  ev.ini = basso(ev.con, ev.stc); ev.amm = basso(ev.att, Math.min(n - 1, ev.att + Math.round(fps)));
-  if ([ev.stc, ev.att].some(i => R[i].k != null && R[i].k < 140)) ana.warn = "Stacco/atterraggio da controllare (ginocchio piegato)";
+  ev.ini = taBasso(R, ev.con, ev.stc); ev.amm = taBasso(R, ev.att, Math.min(n - 1, ev.att + Math.round(fps)));
+  ana.warn = taDubbio(R, ev);
   return ev;
+}
+// Rimbalzi: la serie più lunga di voli separati da contatti ≤0,6 s. Il primo volo è il CMJ, ogni contatto seguente apre un rimbalzo.
+// ana.rim = [{ev, auto}], ana.sel = rimbalzo mostrato (all'inizio il più alto); ana.ev è l'oggetto di quel rimbalzo, quindi le correzioni a mano restano lì.
+function taRimbalzi(ana) {
+  const R = ana.rows, n = R.length, fps = ana.fps, air = taAria(ana).filter(([a, b]) => a > 0 && b < n - 1 && (b - a + 1) / fps >= 0.15 && (b - a + 1) / fps <= 0.9);
+  let best = [], run = [];
+  for (const v of air) { const gap = run.length ? (v[0] - run[run.length - 1][1] - 1) / fps : 9; if (gap > 0.6) run = [v]; else run.push(v); if (run.length > best.length) best = run.slice(); }
+  ana.rim = best.slice(1).map(([a, b], i) => {
+    const con = best[i][1] + 1, att = b + 1, fine = i + 2 < best.length ? best[i + 2][0] - 1 : Math.min(n - 1, att + Math.round(fps));
+    const ev = { con, ini: taBasso(R, con, a), stc: a, att, amm: taBasso(R, att, Math.max(att, fine)) };
+    return { ev, auto: { ...ev } };
+  });
+  const h = ana.rim.map(r => r.ev.att - r.ev.stc);
+  taRimSel(ana, h.length ? h.indexOf(Math.max(...h)) : null);
+}
+function taRimSel(ana, i) {
+  const r = ana.rim[i]; ana.sel = r ? i : null;
+  ana.ev = r ? r.ev : { con: null, ini: null, stc: null, att: null, amm: null }; ana.auto = r ? r.auto : { ...ana.ev };
+  ana.warn = r ? taDubbio(ana.rows, r.ev) : "Rimbalzi non trovati: segna gli eventi a mano"; ana.res = taResults(ana);
 }
 function taResults(ana) {
   const R = ana.rows, e = ana.ev, t = i => i == null ? null : R[i].t;
@@ -2328,7 +2363,7 @@ function taEsito(p) {
   p.valida = ok; p.motivo = mot;
 }
 async function taSaveAna(prova) {
-  const ana = prova.ana;
+  const ana = prova.ana; tgRighe.delete(prova.client_id);
   await tdbTx("readwrite", st => { const g = st.get(prova.client_id); g.onsuccess = () => { if (g.result) { Object.assign(g.result, { ana, tibia_cm: prova.tibia_cm ?? null, femore_cm: prova.femore_cm ?? null, valida: prova.valida, motivo: prova.motivo, live_valida: prova.live_valida, live_motivo: prova.live_motivo }); st.put(g.result); } }; });
 }
 const taMis = p => (p.tibia_cm ? `tibia ${cm1(p.tibia_cm)} cm` : "tibia non misurata") + (p.femore_cm ? ` · femore ${cm1(p.femore_cm)} cm` : p.arto_cm ? ` · arto ${cm1(p.arto_cm)} cm` : ""); // misure usate nella prova
@@ -2341,7 +2376,7 @@ function taHeadRender(prova) {
 // Giorno mostrato nell'elenco delle prove (53.1): oggi di base, menu con tutti i giorni dell'atleta che hanno prove
 let taDay = new Date().toDateString(), taDays = [];
 async function taList() {
-  const all = testAthlete ? await tdbTx("readonly", st => st.index("atleta").getAll(testAthlete.id)).catch(() => []) : [];
+  const all = taAth ? await tdbTx("readonly", st => st.index("atleta").getAll(taAth.id)).catch(() => []) : [];
   const cnt = {}; for (const p of all || []) { const d = new Date(p.ts).toDateString(); cnt[d] = (cnt[d] || 0) + 1; }
   taDays = Object.keys(cnt).sort((a, b) => new Date(b) - new Date(a)).map(d => [d, cnt[d]]);
   return (all || []).filter(p => new Date(p.ts).toDateString() === taDay).sort((a, b) => a.ts < b.ts ? -1 : 1);
@@ -2357,13 +2392,24 @@ async function taRenderList(sel) {
   if (!list.length) { box.insertAdjacentHTML("beforeend", `<p class='taEmpty'>Nessuna prova ${taDay === oggi ? "oggi" : "in questo giorno"}</p>`); return list; }
   list.forEach((p, i) => {
     const b = document.createElement("button");
-    const h = p.ana?.res?.altezza_cm;
+    const h = p.ana?.res?.altezza_cm, nr = p.ana?.rim?.length;
     b.className = "taItem" + (p.client_id === sel ? " on" : "") + (p.scartata ? " scart" : "");
-    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${tipoTxt(p.tipo, p.ang_obiettivo)}${unaGamba(p.tipo) ? " " + p.lato.toLowerCase() : ""}<small>${p.scartata ? "scartata" : ""}${h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
+    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${tipoTxt(p.tipo, p.ang_obiettivo)}${unaGamba(p.tipo) ? " " + p.lato.toLowerCase() : ""}<small>${p.scartata ? "scartata" : ""}${nr ? (p.scartata ? " · " : "") + nr + " rimbalzi" : h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
     b.addEventListener("click", () => taLoad(p.client_id));
     box.appendChild(b);
   });
   return list;
+}
+function taTibia(prova) { // prova fatta prima di avere la tibia: si usa quella misurata dopo
+  const pr = loadProfiles()[prova.atleta_id] || {}; if (prova.tibia_cm != null || !pr.tibiaCm) return;
+  prova.tibia_cm = pr.tibiaCm; prova.femore_cm = pr.femoreCm ?? null;
+  const sh = prova.ana?.rows && !prova.ana.cmPx ? taMed(prova.ana.rows.map(r => r.sh)) : null; if (sh) prova.ana.cmPx = pr.tibiaCm / sh;
+}
+const taFatta = p => !!p.ana?.rows && p.ana.v === TA_V;
+async function taCalcola(prova, opt) { // analisi completa di una prova: curve, eventi, risultati, salvataggio
+  const ana = await taAnalyze(prova, opt);
+  if (aRimbalzi(prova.tipo)) taRimbalzi(ana); else { ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana); }
+  prova.ana = ana; taEsito(prova); await taSaveAna(prova);
 }
 async function taLoad(id) {
   taStop();
@@ -2371,24 +2417,20 @@ async function taLoad(id) {
   if (!prova) return;
   taCur = prova;
   $("taTitle").textContent = "Report salto"; $("taExp").disabled = $("taPdf").disabled = false;
-  const pr = loadProfiles()[prova.atleta_id] || {};
-  if (prova.tibia_cm == null && pr.tibiaCm) { // prova fatta prima di avere la tibia: si usa quella misurata dopo
-    prova.tibia_cm = pr.tibiaCm; prova.femore_cm = pr.femoreCm ?? null;
-    const sh = prova.ana?.rows && !prova.ana.cmPx ? taMed(prova.ana.rows.map(r => r.sh)) : null; if (sh) prova.ana.cmPx = pr.tibiaCm / sh;
-  }
+  taTibia(prova);
   taHeadRender(prova);
   const busy = document.getElementById("taBusy");
-  for (const id of ["taRes", "taTabBox", "taEv"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
+  $("taRim").classList.add("hidden");
+  for (const id of ["taRes", "taTabBox", "taEv", "taRimBox"]) { const el = document.getElementById(id); el.innerHTML = ""; el._h = null; }
   if (!prova.video) { busy.textContent = "Questa prova non ha il video"; busy.classList.remove("hidden"); return; }
   busy.textContent = "Apro il video…"; busy.classList.remove("hidden");
   try {
     await taVideo(prova);
     if (taCur !== prova) return; // intanto si è aperta un'altra prova
-    if (!prova.ana?.rows || prova.ana.v !== TA_V) { // prova mai analizzata o analizzata con la versione vecchia
+    if (!taFatta(prova)) { // prova mai analizzata o analizzata con la versione vecchia
       if (!landmarker) { busy.textContent = "Carico il modello…"; await loadModel(); }
-      const ana = await taAnalyze(prova);
-      ana.ev = taEvents(ana, prova); ana.auto = { ...ana.ev }; ana.res = taResults(ana);
-      prova.ana = ana; taEsito(prova); await taSaveAna(prova); taRenderList(id);
+      taFg = true; try { await taCalcola(prova); } finally { taFg = false; }
+      taRenderList(id);
     } else if (!("live_valida" in prova)) { taEsito(prova); await taSaveAna(prova); taRenderList(id); } // prove già analizzate: esito dal video una volta
     taHeadRender(prova);
   } catch (e) { if (taCur === prova) busy.textContent = `Errore: ${e.message || e}`; return; }
@@ -2449,7 +2491,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   // stessa scala del video: la tibia 3D del modello viene portata alla tibia misurata dell'atleta
   const wTib = taMed(R.filter(r => r.w).map(r => Math.hypot(r.w[3] - r.w[6], r.w[4] - r.w[7], r.w[5] - r.w[8])));
   const ks = taCur.tibia_cm && wTib ? taCur.tibia_cm / 100 / wTib : 1;
-  const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), dj = colBox(taCur.tipo),
+  const cmx = a.cmPx || 0.3, first = R.slice(0, Math.round(0.5 * a.fps)), dj = conCon(taCur.tipo),
     gT = dj ? taSuolo(a, R.map(q => q.ty)) : taMed(first.map(q => q.ty)), gH = dj ? taSuolo(a, R.map(q => q.p?.[4]?.[1])) : taMed(first.map(q => q.p?.[4]?.[1]).filter(v => v != null));
   let floorY = null;
   // piede a misura fissa (53.2): lunghezze tallone e pianta = mediana della prova; direzione dal video (lato camera), lisciata ±2 frame
@@ -2818,16 +2860,36 @@ function taRenderEv() {
   const r = a.res;
   const ang = (i, key) => i == null || R[i][key] == null ? "--" : Math.round(R[i][key]) + "°";
   const u = (v, unit) => v == null ? "--" : `${String(v).replace(".", ",")}<small>${unit}</small>`;
-  const kpi = colBox(taCur.tipo) ? [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Ginocchio al contatto", ang(a.ev.con, "k")],
+  const kpi = conCon(taCur.tipo) ? [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Ginocchio al contatto", ang(a.ev.con, "k")],
     ["#ff9f0a", "Ginocchio nel punto più basso", ang(a.ev.ini, "k")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]] : [["#0a84ff", "Altezza (tempo di volo)", u(r.altezza_cm, "cm")], ["#bf5af2", "Volo", u(r.volo_ms, "ms")], ["#30d158", "Spinta", u(r.spinta_ms, "ms")],
     ["#ff9f0a", "Ammortizzazione", u(r.ammort_ms, "ms")], ["#ffd60a", "Ginocchio min. in atterraggio", r.ginocchio_min_amm == null ? "--" : Math.round(r.ginocchio_min_amm) + "°"]];
   const html = (a.warn ? `<p class="taWarn">${a.warn}</p>` : "") + `<div class="taKpi">${kpi.map(([c, l, v]) => `<div style="--c:${c}"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
   const tab = `<table class="taTab"><tr><th></th><th>Ginocchio</th><th>Anca</th><th>Caviglia</th><th>Tronco</th><th>Tempo</th></tr>` +
     EV.map(([k, l]) => `<tr><td>${l}</td><td>${ang(a.ev[k], "k")}</td><td>${ang(a.ev[k], "h")}</td><td>${ang(a.ev[k], "a")}</td><td>${ang(a.ev[k], "tr")}</td><td>${a.ev[k] == null ? "--" : R[a.ev[k]].t.toFixed(3).replace(".", ",") + " s"}</td></tr>`).join("") + `</table>`;
+  taRimUi(a);
   const rb = document.getElementById("taRes"), tb = document.getElementById("taTabBox");
   if (rb._h !== html) { rb.innerHTML = html; rb._h = html; } // niente ridisegno se non cambia (il play chiama ogni frame)
   if (tb._h !== tab) { tb.innerHTML = tab; tb._h = tab; }
 }
+// Rimbalzi 10/5: una riga per rimbalzo, tocco = tutto il report passa a quel rimbalzo
+const RIM_COL = ["Rimbalzo", "Altezza", "Gin. al contatto", "Gin. più basso", "Apertura caviglia", "Inizio"];
+function taRimRighe(a) {
+  const R = a.rows, c = v => String(v).replace(".", ","), g = (i, k) => i == null || R[i][k] == null ? null : R[i][k], d = v => v == null ? "--" : `${Math.round(v)}°`;
+  return a.rim.map(({ ev: e }, i) => {
+    const h = taResults({ rows: R, ev: e }).altezza_cm, c0 = g(e.ini, "a"), c1 = g(e.stc, "a");
+    return [String(i + 1), h == null ? "--" : `${c(h)} cm`, d(g(e.con, "k")), d(g(e.ini, "k")), c0 == null || c1 == null ? "--" : d(c1 - c0), e.con == null ? "--" : `${c(R[e.con].t.toFixed(2))} s`];
+  });
+}
+function taRimUi(a) {
+  const box = $("taRim"); box.classList.toggle("hidden", !a.rim?.length); if (!a.rim?.length) return;
+  $("taRimT").textContent = `Rimbalzi · ${a.rim.length} trovati, il report mostra il ${a.sel + 1}`;
+  const h = `<table class="taTab"><tr>${RIM_COL.map(x => `<th>${x}</th>`).join("")}</tr>${taRimRighe(a).map((r, i) => `<tr data-i="${i}" class="${i === a.sel ? "on" : ""}">${r.map(x => `<td>${x}</td>`).join("")}</tr>`).join("")}</table>`, el = $("taRimBox");
+  if (el._h !== h) { el.innerHTML = h; el._h = h; }
+}
+$("taRimBox").addEventListener("click", async e => {
+  const tr = e.target.closest("tr[data-i]"), p = taCur; if (!tr || !p?.ana?.rim) return;
+  taStop(); taRimSel(p.ana, +tr.dataset.i); await taGo(p.ana.ev.stc ?? 0);
+});
 document.getElementById("taEv").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !taCur?.ana) return;
   if (b.id === "taMove") {
@@ -2871,14 +2933,17 @@ document.querySelector(".taSpd").addEventListener("click", e => {
 async function taOpenList() { // Prove: dalla camera del test o dalla preparazione (qui senza camera)
   if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
   if (!testAthlete) { openMosaic("test"); return; }
+  taAth = testAthlete; await taApriElenco();
+}
+async function taApriElenco(id = null, giorno = null) { // prove di taAth; id = prova da aprire
   taOpen = true; taCur = null; $("taExp").disabled = $("taPdf").disabled = true;
   for (const id of ["taHead", "taRes", "taTabBox", "taEv", "taTime"]) { $(id).innerHTML = ""; $(id)._h = null; }
   taCtx.clearRect(0, 0, taCanvas.width, taCanvas.height); taOv.classList.remove("hidden");
-  taDay = new Date().toDateString();
+  taDay = giorno || new Date().toDateString();
   let list = await taRenderList(null);
   if (!list.length && taDays.length) { taDay = taDays[0][0]; list = await taRenderList(null); } // oggi niente: ultimo giorno con prove
-  if (list.length) taLoad(list[list.length - 1].client_id);
-  else { $("taTitle").textContent = `Prove di ${testAthlete.cognome}`; $("taBusy").textContent = "Nessuna prova salvata"; $("taBusy").classList.remove("hidden"); }
+  if (list.length) taLoad(id || list[list.length - 1].client_id);
+  else { $("taTitle").textContent = `Prove di ${taAth.cognome}`; $("taBusy").textContent = "Nessuna prova salvata"; $("taBusy").classList.remove("hidden"); }
 }
 $("tlProve").addEventListener("click", taOpenList); $("tsProve").addEventListener("click", taOpenList);
 // Esporta la prova aperta: video + CSV frame per frame + JSON completo (condivisione iOS → File / AirDrop / chat)
@@ -2936,7 +3001,7 @@ async function taPdf() {
   const tipo = tipoLungo(p.tipo, p.ang_obiettivo, p.box_cm);
   // fotogrammi della sequenza: inizio, stacco, picco del volo, atterraggio, fine ammortizzazione
   const peak = ev.stc != null && ev.att != null ? Math.round((ev.stc + ev.att) / 2) : null;
-  const dj = colBox(p.tipo), seq = dj ? [["Contatto", ev.con], ["Punto più basso", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att]].filter(s => s[1] != null) : [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
+  const dj = conCon(p.tipo), seq = dj ? [["Contatto", ev.con], ["Punto più basso", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att]].filter(s => s[1] != null) : [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
   const shots = [], slotW = (PW - 2 * M - 4 * 16) / 5, vh = 360;
   for (const [l, i] of seq) {
     await taGo(i);
@@ -2968,7 +3033,7 @@ async function taPdf() {
   const caps = (g, s, x, y, px, col, al = "left") => { font(g, px, 500); g.fillStyle = col; g.textAlign = al; g.textBaseline = "alphabetic"; if (g.letterSpacing !== undefined) g.letterSpacing = "2px"; g.fillText(s.toUpperCase(), x, y); if (g.letterSpacing !== undefined) g.letterSpacing = "0px"; };
   const top = (g, n) => {
     g.fillStyle = RED; g.fillRect(0, 0, PW, 10);
-    caps(g, "AC Monza · Performance", M, 64, 14, MUT); caps(g, `Report salto · ${n}/2`, PW - M, 64, 14, MUT, "right");
+    caps(g, "AC Monza · Performance", M, 64, 14, MUT); caps(g, `Report salto · ${n}/${a.rim?.length ? 3 : 2}`, PW - M, 64, 14, MUT, "right");
     g.fillStyle = LINE; g.fillRect(M, 84, PW - 2 * M, 2);
   };
   const tile = (g, x, y, w, h, r = 18) => { g.fillStyle = DARK; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
@@ -2976,7 +3041,7 @@ async function taPdf() {
   const section = (g, title, sub, y) => { txt(g, title, M, y, 26, INK, 500); if (sub) { font(g, 26, 500); txt(g, sub, M + g.measureText(title).width + 16, y, 16, SUB); } };
   // pagina 1
   const [c1, g1] = white(); top(g1, 1);
-  caps(g1, `Report salto · ${conAng(p.tipo) ? `Squat jump ${p.ang_obiettivo}°` : SALTI[p.tipo].nome}${p.box_cm ? ` · box ${p.box_cm} cm` : ""}`, M, 140, 16, RED);
+  caps(g1, `Report salto · ${conAng(p.tipo) ? `Squat jump ${p.ang_obiettivo}°` : SALTI[p.tipo].nome}${p.box_cm ? ` · box ${p.box_cm} cm` : ""}${a.rim?.length ? ` · rimbalzo ${a.sel + 1} di ${a.rim.length}` : ""}`, M, 140, 16, RED);
   txt(g1, p.atleta || "Atleta", M, 206, 62, INK);
   txt(g1, `${latoTxt(p.tipo, p.lato).replace(/^./, c => c.toUpperCase())}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
   // numeri: altezza grande in scuro + 4 schede chiare
@@ -3042,7 +3107,15 @@ async function taPdf() {
   txt(g2, `Squat Angle Trainer ${BUILD}  ·  generato il ${new Date().toLocaleString("it-IT")}  ·  documento interno`, M, PH - 46, 14, SUB);
 
   const jpg = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(x => ok({ jpg: new Uint8Array(x), w: c.width, h: c.height })), "image/jpeg", 0.9));
-  return pdfBuild([await jpg(c1), await jpg(c2)]);
+  const pag = [await jpg(c1), await jpg(c2)];
+  if (a.rim?.length) { // rimbalzi: pagina 3 con tutta la serie
+    const [c3, g3] = white(); top(g3, 3); section(g3, "Tutti i rimbalzi", "in rosso quello delle pagine 1 e 2", 150);
+    const cw3 = (PW - 2 * M) / RIM_COL.length, cell = (v, j, yy, px, col) => txt(g3, v, M + j * cw3 + (j ? cw3 - 10 : 0), yy, px, col, 400, j ? "right" : "left");
+    RIM_COL.forEach((h, j) => caps(g3, h, M + j * cw3 + (j ? cw3 - 10 : 0), 200, 11, SUB, j ? "right" : "left"));
+    taRimRighe(a).slice(0, 26).forEach((r, i) => { const yy = 218 + 54 * i; g3.fillStyle = LINE; g3.fillRect(M, yy, PW - 2 * M, 1.5); r.forEach((v, j) => cell(v, j, yy + 35, 19, i === a.sel ? RED : j ? INK : MUT)); });
+    pag.push(await jpg(c3));
+  }
+  return pdfBuild(pag);
 }
 document.getElementById("taPdf").addEventListener("click", async e => {
   const b = e.currentTarget, p = taCur; if (!p?.ana?.res || b.disabled) return;
@@ -3057,10 +3130,112 @@ document.getElementById("taPdf").addEventListener("click", async e => {
   } catch (er) { console.error(er); toast("PDF non riuscito: " + (er.message || er), { ko: true, ms: 6000 }); }
   finally { b.disabled = false; b.textContent = "PDF"; }
 });
-document.getElementById("taClose").addEventListener("click", () => {
+document.getElementById("taClose").addEventListener("click", taChiudi);
+function taChiudi() {
   taStop(); taOpen = false; taCur = null; taOv.classList.add("hidden");
   if (taVid) { taVid.removeAttribute("src"); taVid.load(); } if (taUrl) { URL.revokeObjectURL(taUrl); taUrl = null; }
-  if (testOn) { tlReset(); tlSavedUi(); } // si riparte dalla posizione
+  if (tgOpen) tgRender(); // aperta dalla tabella della giornata: si torna lì
+  else if (testOn) { tlReset(); tlSavedUi(); } // si riparte dalla posizione
+}
+
+// ---------- TEST · Giornata: "Analizza tutto" e tabella unica (54.6) ----------
+// Coda delle prove del giorno, di tutti gli atleti. Lavora mentre si usano le altre schermate, con un video suo.
+// Il modello è uno solo e segue un video alla volta: quando la camera sta misurando, o il report analizza la prova aperta,
+// la coda aspetta e poi riprende da capo la prova interrotta. Le prove già analizzate si saltano.
+let tgOpen = false, tgDay = new Date().toDateString();
+const bg = { on: false, coda: [], tot: 0, fatte: 0, ko: 0, id: null, pct: 0, v: null };
+const tgRighe = new Map(); // client_id → riga leggera (senza video né curve); si toglie quando la prova cambia
+const tgKo = new Set();    // prove che non si sono potute analizzare
+const bgLibero = () => bg.on && !document.hidden && !taFg && !!landmarker && !(camLive() && !taOpen && !tgOpen && (testOn || !covered()));
+const attesa = ms => new Promise(r => setTimeout(r, ms));
+const tgLeggi = id => tdbTx("readonly", st => st.get(id));
+
+function tgRiga(p) {
+  const a = taFatta(p) ? p.ana : null, R = a?.rows, e = a?.ev, r = { id: p.client_id, ts: p.ts, giorno: new Date(p.ts).toDateString(), atletaId: p.atleta_id, atleta: p.atleta, scartata: !!p.scartata, video: !!p.video, fatta: !!a,
+    salto: tipoTxt(p.tipo, p.ang_obiettivo) + (p.box_cm ? ` · ${p.box_cm} cm` : "") + (unaGamba(p.tipo) ? ` ${p.lato.toLowerCase()}` : "") };
+  if (!a) return r;
+  let gin = null; // ginocchio più piegato prima dello stacco (dal contatto o dall'inizio)
+  const da = e.con ?? e.ini; if (da != null && e.stc != null) for (let i = da; i <= e.stc; i++) if (R[i].k != null) gin = gin == null ? R[i].k : Math.min(gin, R[i].k);
+  return Object.assign(r, { nota: a.rim?.length ? `rimbalzo ${a.sel + 1} di ${a.rim.length}` : "", h: a.res?.altezza_cm ?? null, volo: a.res?.volo_ms ?? null, gin, cav: taSpinta(a)?.ap ?? null, amm: a.res?.ginocchio_min_amm ?? null, dubbio: !!a.warn });
+}
+async function tgCarica() { // legge solo le prove nuove o cambiate, una alla volta (i video e le curve non restano in memoria)
+  const ids = await tdbTx("readonly", st => st.getAllKeys());
+  for (const id of ids) if (!tgRighe.has(id)) { const p = await tgLeggi(id); if (p) tgRighe.set(id, tgRiga(p)); }
+  const vive = new Set(ids); for (const id of tgRighe.keys()) if (!vive.has(id)) tgRighe.delete(id);
+  return [...tgRighe.values()].sort((a, b) => a.ts < b.ts ? -1 : 1);
+}
+const tgMancano = L => L.filter(r => r.giorno === tgDay && !r.scartata && r.video && !r.fatta);
+
+async function tgStart() { // mette in coda le prove del giorno mostrato che non sono ancora analizzate
+  const L = tgMancano(await tgCarica()).map(r => r.id).filter(id => !bg.coda.includes(id));
+  L.forEach(id => tgKo.delete(id)); if (!L.length) return;
+  bg.coda.push(...L); bg.tot += L.length;
+  if (!bg.on) { bg.on = true; keepAwake(); bgLoop(); }
+}
+function tgStop() { Object.assign(bg, { on: false, coda: [], tot: 0, fatte: 0, ko: 0, id: null, pct: 0 }); tgStatoUi(); }
+async function bgLoop() {
+  if (bg.gira) return; bg.gira = true; // un solo giro alla volta, anche dopo Ferma e di nuovo Analizza
+  try {
+    if (!landmarker) try { await loadModel(); } catch (e) { console.error(e); tgStop(); toast("Il modello non si è caricato: riprova", { ko: true, ms: 6000 }); return; }
+    while (bg.on && bg.coda.length) {
+      if (!bgLibero()) { bg.id = null; tgStatoUi(); await attesa(400); continue; }
+      const id = bg.coda[0]; let url = null, esito = "ok";
+      try {
+        const p = await tgLeggi(id);
+        if (p && !p.scartata && p.video && !taFatta(p)) {
+          bg.id = id; bg.pct = 0; tgStatoUi(); taTibia(p);
+          bg.v ||= taNuovoVideo(); url = URL.createObjectURL(p.video); await taApri(bg.v, url);
+          await taCalcola(p, { v: bg.v, vivo: bgLibero, prog: f => { bg.pct = f; tgStatoUi(); } });
+        }
+      } catch (e) {
+        if (e.message === "annullata") esito = "rifai"; else { console.error(e); esito = "ko"; }
+      } finally { if (url) { bg.v.removeAttribute("src"); bg.v.load(); URL.revokeObjectURL(url); } }
+      if (esito === "rifai" || !bg.on) continue; // camera o report hanno preso il modello: la prova si rifà da capo
+      bg.coda.shift(); if (esito === "ko") { bg.ko++; tgKo.add(id); } else bg.fatte++;
+      if (tgOpen) await tgRender(); else if (taOpen && taCur) await taRenderList(taCur.client_id);
+    }
+  } finally { bg.gira = false; }
+  if (!bg.on) return;
+  const { fatte, ko } = bg; tgStop();
+  toast(`${fatte} ${fatte === 1 ? "prova analizzata" : "prove analizzate"}${ko ? `, ${ko} non ${ko === 1 ? "riuscita" : "riuscite"}` : ""}`, tgOpen ? {} : { btn: "Apri", on: () => tgApri(false), ms: 8000 });
+  if (tgOpen) tgRender();
+}
+function tgStatoUi() { // pulsanti "Analizza tutto" e barra della giornata
+  const n = Math.min(bg.fatte + bg.ko + 1, bg.tot), t = bg.on ? `Analisi ${n} di ${bg.tot}` : "Analizza tutto";
+  document.querySelectorAll("[data-tutto]").forEach(b => { if (b.textContent !== t) b.textContent = t; });
+  const el = $("tgStato"); el.classList.toggle("hidden", !bg.on); if (!bg.on) return;
+  el.querySelector("span").textContent = bg.id ? `Analisi della prova ${n} di ${bg.tot}. Puoi usare le altre schermate.` : `Prova ${n} di ${bg.tot}: in attesa, riparte da sola`;
+  el.querySelector("i").style.width = `${Math.round(100 * (bg.fatte + bg.ko + (bg.id ? bg.pct : 0)) / bg.tot)}%`;
+}
+const TG_COL = ["Ora", "Salto", "Altezza", "Volo", "Gin. più basso", "Apertura caviglia", "Gin. atterraggio"];
+async function tgRender() {
+  const L = await tgCarica(), oggi = new Date().toDateString(), cnt = {}; for (const r of L) cnt[r.giorno] = (cnt[r.giorno] || 0) + 1;
+  const giorni = [...new Set([oggi, ...Object.keys(cnt)])].sort((a, b) => new Date(b) - new Date(a)); if (!giorni.includes(tgDay)) tgDay = oggi;
+  $("tgDay").innerHTML = giorni.map(d => `<option value="${d}"${d === tgDay ? " selected" : ""}>${d === oggi ? "Oggi" : new Date(d).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short", year: "2-digit" })} · ${cnt[d] || 0} ${cnt[d] === 1 ? "prova" : "prove"}</option>`).join("");
+  const D = L.filter(r => r.giorno === tgDay), m = tgMancano(L).length, go = $("tgGo");
+  go.textContent = bg.on ? "Ferma" : m ? `Analizza tutto (${m})` : "Tutto analizzato"; go.disabled = !bg.on && !m;
+  const c = (v, u) => v == null ? "--" : `${String(v).replace(".", ",")}${u}`, g = v => v == null ? "--" : `${Math.round(v)}°`;
+  const riga = r => `<tr data-id="${esc(r.id)}" class="${r.scartata ? "scart" : ""}"><td>${new Date(r.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</td><td>${esc(r.salto)}${r.nota ? `<small> · ${r.nota}</small>` : ""}${r.dubbio ? "<small> · da controllare</small>" : ""}</td>` +
+    (r.fatta ? [c(r.h, " cm"), c(r.volo, " ms"), g(r.gin), g(r.cav), g(r.amm)].map(x => `<td>${x}</td>`).join("") : `<td colspan="5">${r.scartata ? "scartata" : !r.video ? "senza video" : tgKo.has(r.id) ? "analisi non riuscita" : bg.coda.includes(r.id) ? "in coda" : "da analizzare"}</td>`) + `</tr>`;
+  const atleti = new Map(); for (const r of D) { if (!atleti.has(r.atletaId)) atleti.set(r.atletaId, []); atleti.get(r.atletaId).push(r); }
+  $("tgBox").innerHTML = [...atleti.values()].sort((a, b) => a[0].atleta.localeCompare(b[0].atleta, "it")).map(v => `<div class="taSec"><h3>${esc(v[0].atleta)}</h3><table class="taTab"><tr>${TG_COL.map(x => `<th>${x}</th>`).join("")}</tr>${v.map(riga).join("")}</table></div>`).join("") || `<p class="taEmpty">Nessuna prova in questo giorno</p>`;
+  tgStatoUi();
+}
+async function tgApri(avvia) { // avvia = parte subito con le prove del giorno
+  if (tl?.state === "vai" || tl?.state === "cmj") return; // non durante una prova
+  if (!tgOpen) tgDay = taOpen ? taDay : new Date().toDateString();
+  if (taOpen) taChiudi();
+  tgOpen = true; $("tgOv").classList.remove("hidden");
+  if (avvia && !bg.on) await tgStart();
+  await tgRender();
+}
+document.querySelectorAll("[data-tutto]").forEach(b => b.addEventListener("click", () => tgApri(true)));
+$("tgGo").addEventListener("click", async () => { if (bg.on) tgStop(); else await tgStart(); tgRender(); });
+$("tgDay").addEventListener("change", e => { tgDay = e.target.value; tgRender(); });
+$("tgClose").addEventListener("click", () => { tgOpen = false; $("tgOv").classList.add("hidden"); if (testOn) { tlReset(); tlSavedUi(); } });
+$("tgBox").addEventListener("click", e => {
+  const id = e.target.closest("tr[data-id]")?.dataset.id, r = id && tgRighe.get(id); if (!r) return;
+  taAth = { id: r.atletaId, cognome: r.atleta }; taApriElenco(id, r.giorno);
 });
 
 // ---------- Avvio ----------

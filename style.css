@@ -225,7 +225,10 @@ h1 { font-size: 20px; font-weight: 500; letter-spacing: -.01em; }
 
 /* ---------- TEST: prove e report ---------- */
 .taVid { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
-#taOv { position: fixed; inset: 0; z-index: 58; display: flex; flex-direction: column; gap: 12px; background: var(--bg); padding: calc(14px + var(--st)) calc(18px + var(--sr)) calc(10px + var(--sb)) calc(18px + var(--sl)); }
+#tgOv { z-index: 57; } #tgOv .taDay { width: auto; } #tgBox { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; } #tgStato { color: var(--t2); font-size: 16px; } #tgStato .taBar { width: 100%; margin-top: 8px; }
+#tgBox tr[data-id] { cursor: pointer; } #tgBox .taTab th:first-child { text-align: left; } #tgBox tr.scart td { opacity: .45; } #tgBox .taTab { table-layout: fixed; } #tgBox .taTab th:nth-child(2) { width: 24%; text-align: left; } #tgBox .taTab td:nth-child(2) { text-align: left; color: #fff; }
+#taOv, #tgOv { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 12px; background: var(--bg); padding: calc(14px + var(--st)) calc(18px + var(--sr)) calc(10px + var(--sb)) calc(18px + var(--sl)); }
+#taOv { z-index: 58; display: flex; flex-direction: column; gap: 12px; background: var(--bg); padding: calc(14px + var(--st)) calc(18px + var(--sr)) calc(10px + var(--sb)) calc(18px + var(--sl)); }
 .taTop { display: flex; align-items: center; gap: 10px; } .taTop b { flex: 1; font-size: 26px; font-weight: 400; letter-spacing: -.03em; margin-left: 4px; }
 .taMain { flex: 1; min-height: 0; display: flex; gap: 14px; }
 #taList { width: 204px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -248,6 +251,7 @@ h1 { font-size: 20px; font-weight: 500; letter-spacing: -.01em; }
 .taCharts canvas { display: block; width: 100%; touch-action: manipulation; } #taChart { height: 280px; } #taHip { height: 345px; } #taPush { height: 365px; }
 .taSeg { display: inline-flex; gap: 2px; margin: 2px 2px 8px; padding: 4px; border-radius: 16px; background: var(--bg); } .taSeg button { min-height: 42px; padding: 0 18px; border-radius: 12px; font-size: 15px; font-weight: 500; color: var(--t2); } .taSeg button.on { background: var(--s4); color: #fff; }
 .taGrid2 { flex: none; display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+#taRimBox tr[data-i] { cursor: pointer; } #taRimBox tr.on td { color: #fff; background: rgba(227,6,19,.28); }
 .taTab { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; } .taTab th { padding: 4px; font-size: 14px; font-weight: 400; color: var(--t2); } .taTab td { height: 42px; padding: 0 4px; text-align: center; border-top: 1px solid var(--ln); } .taTab td:first-child { text-align: left; color: var(--t2); }
 #taEv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #taEv button { min-height: 58px; padding: 6px 12px; border-radius: 16px; background: var(--s3); border: 1px solid transparent; font-size: 15px; font-weight: 500; } #taEv button small { display: block; font-size: 14px; font-weight: 400; color: var(--t2); } #taEv button.on { border-color: var(--ora); background: rgba(255,159,10,.14); } #taEv button.move { grid-column: 1 / -1; background: var(--ora); color: #221400; }
 
