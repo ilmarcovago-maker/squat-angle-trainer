@@ -225,7 +225,10 @@ h1 { font-size: 20px; font-weight: 500; letter-spacing: -.01em; }
 
 /* ---------- TEST: prove e report ---------- */
 .taVid { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
-#taOv { position: fixed; inset: 0; z-index: 58; display: flex; flex-direction: column; gap: 12px; background: var(--bg); padding: calc(14px + var(--st)) calc(18px + var(--sr)) calc(10px + var(--sb)) calc(18px + var(--sl)); }
+#tgOv { z-index: 57; } #tgOv .taDay { width: auto; } #tgBox { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; } #tgStato { color: var(--t2); font-size: 16px; } #tgStato .taBar { width: 100%; margin-top: 8px; }
+#tgBox tr[data-id] { cursor: pointer; } #tgBox .taTab th:first-child { text-align: left; } #tgBox tr.scart td { opacity: .45; } #tgBox .taTab { table-layout: fixed; } #tgBox .taTab th:nth-child(2) { width: 24%; text-align: left; } #tgBox .taTab td:nth-child(2) { text-align: left; color: #fff; }
+#taOv, #tgOv { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 12px; background: var(--bg); padding: calc(14px + var(--st)) calc(18px + var(--sr)) calc(10px + var(--sb)) calc(18px + var(--sl)); }
+#taOv { z-index: 58; display: flex; flex-direction: column; gap: 12px; background: var(--bg); padding: calc(14px + var(--st)) calc(18px + var(--sr)) calc(10px + var(--sb)) calc(18px + var(--sl)); }
 .taTop { display: flex; align-items: center; gap: 10px; } .taTop b { flex: 1; font-size: 26px; font-weight: 400; letter-spacing: -.03em; margin-left: 4px; }
 .taMain { flex: 1; min-height: 0; display: flex; gap: 14px; }
 #taList { width: 204px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
