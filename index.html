@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="app-build" content="54.13">
+  <meta name="app-build" content="54.14">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="preload" href="vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=54.13">
+  <link rel="stylesheet" href="style.css?v=54.14">
   <title>Squat Angle Trainer</title>
 </head>
 <body>
@@ -197,7 +197,7 @@
 
     <!-- ===== TEST: preparazione ===== -->
     <div id="testScreen" class="hidden">
-      <header class="tsHd"><button id="testBack" class="icb" aria-label="Inizio"><svg class="ic"><use href="#i-home"/></svg></button><h1>Test salto</h1><button id="tsTutto" class="bt" data-tutto>Analizza tutto</button><button id="tsProve" class="bt">Prove salvate</button></header>
+      <header class="tsHd"><button id="testBack" class="icb" aria-label="Inizio"><svg class="ic"><use href="#i-home"/></svg></button><h1>Test salto</h1><button class="bt" data-squadra>Squadra</button><button id="tsTutto" class="bt" data-tutto>Analizza tutto</button><button id="tsProve" class="bt">Prove salvate</button></header>
       <div class="tsBody">
         <section class="tsFig"><div id="tsFigBox"></div>
           <div class="tsStep" id="tsAngBox"><button id="tsAngM" class="stp" aria-label="meno 5 gradi"><svg class="ic"><use href="#i-min"/></svg></button><div><b id="tsAng">120°</b><small id="tsAngT">partenza del ginocchio</small></div><button id="tsAngP" class="stp" aria-label="più 5 gradi"><svg class="ic"><use href="#i-plus"/></svg></button></div>
@@ -234,9 +234,16 @@
     <!-- ===== TEST: prove e report ===== -->
     <!-- ===== TEST: tutte le prove della giornata ===== -->
     <div id="tgOv" class="hidden">
-      <div class="taTop"><button id="tgClose" class="icb" aria-label="Indietro"><svg class="ic"><use href="#i-back"/></svg></button><b>Giornata</b><select id="tgDay" class="taDay"></select><button id="tgExp" class="bt">Esporta</button><button id="tgGo" class="bt pri"></button></div>
+      <div class="taTop"><button id="tgClose" class="icb" aria-label="Indietro"><svg class="ic"><use href="#i-back"/></svg></button><b>Giornata</b><select id="tgDay" class="taDay"></select><button class="bt" data-squadra>Squadra</button><button id="tgExp" class="bt">Esporta</button><button id="tgGo" class="bt pri"></button></div>
       <div id="tgStato"><span></span><div class="taBar"><i></i></div></div>
       <div id="tgBox"></div>
+    </div>
+
+    <!-- ===== TEST: ultima prova di tutti i giocatori ===== -->
+    <div id="sqOv" class="hidden">
+      <div class="taTop"><button id="sqClose" class="icb" aria-label="Indietro"><svg class="ic"><use href="#i-back"/></svg></button><b>Squadra</b><div id="sqSalti"></div></div>
+      <div id="sqBox"></div>
+      <div id="sqBar" class="hidden"><span></span><button id="sqVia" class="bt">Togli</button><button id="sqVai" class="bt pri">Apri il report</button></div>
     </div>
 
     <div id="taOv" class="hidden">
@@ -266,6 +273,6 @@
 
     <div id="toast" class="hidden" role="status"><span></span><button></button></div>
   </main>
-  <script type="module" src="app.js?v=54.13"></script>
+  <script type="module" src="app.js?v=54.14"></script>
 </body>
 </html>
