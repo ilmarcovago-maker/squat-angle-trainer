@@ -89,7 +89,7 @@ $("hmSend").addEventListener("click", () => syncSeries());
 function homeUi() { // testi vivi sotto i titoli
   const all = loadSeries(), oggi = athlete ? all.filter(s => isToday(s.ts) && ofAthlete(s, athlete)) : [];
   $("hmTrain").textContent = athlete ? `${athlete.cognome}${oggi.length ? ` · ${oggi.length} serie oggi` : ""}` : "Squat, ripetizioni e velocità";
-  $("hmTest").textContent = testAthlete ? `${testAthlete.cognome} · ${testCfg.tipo === "CMJ" ? "CMJ" : "SJ " + testCfg.ang + "°"}` : "SJ e CMJ con video";
+  $("hmTest").textContent = testAthlete ? `${testAthlete.cognome} · ${tipoTxt(testCfg.tipo, testCfg.ang)}` : "SJ e CMJ con video";
   $("hmAna").textContent = athlete ? `${athlete.cognome} · carico, velocità, massimale` : "Carico, velocità, massimale";
   const on = !!localStorage.getItem(TOKEN_KEY), mv = $("hmMv");
   mv.textContent = on ? "MV collegato" : "MV non collegato"; mv.className = "chip " + (on ? "ok" : "");
@@ -1433,7 +1433,7 @@ const misDa = pr => pr.mis?.src === "pedane" ? `Prese con le pedane, ${new Date(
 
 function misReset(a = testOn ? testAthlete : athlete) { // atleta nuovo: campioni azzerati, le pedane già trovate si ricontrollano soltanto
   const pr = a?.id != null ? loadProfiles()[a.id] || {} : {};
-  Object.assign(mis, { id: a?.id ?? null, on: a?.id != null && pr.mis?.src !== "pedane" && !pr.mis?.no, manca: a?.id != null && !pr.tibiaCm, now: false, buf: [], res: null, chk: !!mis.q, ko: 0, next: 0 });
+  Object.assign(mis, { id: a?.id ?? null, on: a?.id != null && pr.mis?.src !== "pedane" && !pr.mis?.no && !(testOn && unaGamba(testCfg.tipo)), manca: a?.id != null && !pr.tibiaCm, now: false, buf: [], res: null, chk: !!mis.q, ko: 0, next: 0 });
   misChip();
 }
 function misLoad() { // la prima volta che serve; se non parte, l'app funziona lo stesso senza misura automatica
@@ -1456,7 +1456,7 @@ function misFrame(lm, K) {
   if (!mis.mod) mis.load ||= misLoad(); // intanto i campioni si raccolgono
   else if (!mis.busy && !inProva && performance.now() > mis.next && (K >= MIS_K[1] || (!active && !testOn) || (testOn && !mis.q))) misSearch(lm);
   if (K < MIS_K[0] || K > MIS_K[1]) return;
-  if (!(active || mis.now || inProva || (testOn && (testCfg.tipo === "CMJ" || Math.abs(K - testCfg.ang) <= 10)))) return;
+  if (!(active || mis.now || inProva || (testOn && (!conAng(testCfg.tipo) || Math.abs(K - testCfg.ang) <= 10)))) return;
   mis.buf.push(lm); if (mis.buf.length > MIS_MAX) mis.buf.shift();
   if (mis.buf.length % 15 === 0) misCalc();
 }
@@ -1538,7 +1538,7 @@ function misUndo() { // Annulla: torna tutto com'era, anche le serie salvate nel
 function misChip() { // etichetta in alto sulla camera
   const el = $(testOn ? "tlPed" : "pedChip"), fresca = mis.show && performance.now() - mis.show < 6000;
   const [c, t] = mis.id == null ? ["", ""] : mis.res && (mis.on || fresca) ? ["ok", `Tibia ${cm1(mis.res.T)} · femore ${cm1(mis.res.F)}`]
-    : mis.on && mis.out ? ["ok", mis.now || (testOn && testCfg.tipo === "CMJ") ? "Pedane viste, piega le ginocchia" : "Pedane viste"] : mis.manca ? ["wait", "Manca la tibia"] : ["", ""];
+    : mis.on && mis.out ? ["ok", mis.now || (testOn && !conAng(testCfg.tipo)) ? "Pedane viste, piega le ginocchia" : "Pedane viste"] : mis.manca ? ["wait", "Manca la tibia"] : ["", ""];
   el.className = "chip " + (t ? c : "hidden"); el.textContent = t;
 }
 function misDraw(v) { // contorno delle pedane: azzurro mentre misura, verde per un attimo quando ha finito
@@ -1677,14 +1677,25 @@ document.addEventListener("visibilitychange", () => {
 // Atleta del TEST separato da quello dell'allenamento (sceglierlo qui non chiude l'allenamento aperto).
 // Tibia condivisa col profilo (e con MV come in allenamento); femore e arto trocantere-malleolo solo sull'iPad.
 const TEST_ATH_KEY = "sat_test_athlete", TEST_CFG_KEY = "sat_test_cfg";
-const TS_TIPI = { SJ120: 120, SJ90: 90, CMJ: null }; // angolo di partenza predefinito (CMJ: nessun controllo)
+// Salti del TEST: ang = angolo di partenza predefinito (null = nessun controllo, si registra col pulsante); uno = salto su una gamba,
+// quella verso l'iPad (testCfg.lato): per l'altra l'atleta si gira
+const SALTI = {
+  SJ120: { ang: 120 }, SJ90: { ang: 90 },
+  CMJ: { ang: null, nome: "CMJ", lungo: "Countermovement jump" },
+  CMJBL: { ang: null, nome: "CMJ braccia libere", lungo: "Countermovement jump · braccia libere" },
+  CMJ1: { ang: null, nome: "CMJ una gamba", lungo: "Countermovement jump", uno: true },
+};
+const conAng = tipo => !SALTI[tipo] || SALTI[tipo].ang != null; // SJ: partenza ad angolo controllato
+const unaGamba = tipo => !!SALTI[tipo]?.uno;
 let testAthlete = null;
 try { testAthlete = JSON.parse(localStorage.getItem(TEST_ATH_KEY)); } catch {}
 let testCfg = { tipo: "SJ120", ang: 120, lato: null };
 try { Object.assign(testCfg, JSON.parse(localStorage.getItem(TEST_CFG_KEY)) || {}); } catch {}
 const tsTibia = $("tsTibia"), tsFem = $("tsFem"), tsArto = $("tsArto");
 const artoDi = pr => pr.artoCm || (pr.tibiaCm && pr.femoreCm ? Math.round((pr.tibiaCm + pr.femoreCm) * 10) / 10 : null); // a mano, oppure tibia + femore
-const tipoTxt = (tipo, ang) => tipo === "CMJ" ? "CMJ" : `SJ ${ang}°`;
+const tipoTxt = (tipo, ang) => conAng(tipo) ? `SJ ${ang}°` : SALTI[tipo].nome;
+const tipoLungo = (tipo, ang) => conAng(tipo) ? `Squat jump · partenza ${ang}°` : SALTI[tipo].lungo;
+const latoTxt = (tipo, lato) => `${unaGamba(tipo) ? "gamba" : "lato"} ${lato === "DX" ? (unaGamba(tipo) ? "destra" : "destro") : unaGamba(tipo) ? "sinistra" : "sinistro"}`;
 function tsSaveCfg() { localStorage.setItem(TEST_CFG_KEY, JSON.stringify(testCfg)); }
 function tsRender() {
   const pr = testAthlete ? (loadProfiles()[testAthlete.id] || {}) : {}, auto = pr.mis?.src === "pedane";
@@ -1698,12 +1709,14 @@ function tsRender() {
   tsArto.placeholder = artoDi(pr) ? cm1(artoDi(pr)) : "–"; fitIns();
   document.querySelectorAll("#tsTipo button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.tipo));
   document.querySelectorAll("#tsLato button").forEach(b => b.classList.toggle("on", b.dataset.v === testCfg.lato));
-  const cmj = testCfg.tipo === "CMJ";
+  const cmj = !conAng(testCfg.tipo), uno = unaGamba(testCfg.tipo);
   $("tsAngBox").classList.toggle("hidden", cmj);
+  document.querySelectorAll("#tsLato button").forEach(b => { b.textContent = (b.dataset.v === "DX" ? "Destr" : "Sinistr") + (uno ? "a" : "o"); });
+  $("tsLatoT").textContent = uno ? "Gamba che salta, verso l'iPad" : "Lato verso l'iPad";
   $("tsAng").textContent = testCfg.ang + "°";
   $("tsFigBox").innerHTML = figTest(cmj ? null : testCfg.ang, testCfg.lato);
   $("tsGo").disabled = !(testAthlete && testCfg.lato); // la tibia non blocca più: si prende sulle pedane (o si scrive a mano)
-  $("tsMsg").textContent = !testAthlete ? "Scegli l'atleta" : !testCfg.lato ? "Scegli il lato verso l'iPad" : !pr.tibiaCm ? "La tibia si misura da sola sulle pedane" : "";
+  $("tsMsg").textContent = !testAthlete ? "Scegli l'atleta" : !testCfg.lato ? (uno ? "Scegli la gamba che salta" : "Scegli il lato verso l'iPad") : !pr.tibiaCm ? uno ? "Manca la tibia: scrivila, oppure fai prima un salto a due gambe sulle pedane" : "La tibia si misura da sola sulle pedane" : "";
 }
 function selectTestAthlete(g) {
   testAthlete = { id: g.id, cognome: g.cognome || g.nickname || "", nome: g.nome || "", foto: g.foto || "" };
@@ -1731,7 +1744,7 @@ tsArto.addEventListener("change", () => {
 });
 $("tsTipo").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  testCfg.tipo = b.dataset.v; if (TS_TIPI[testCfg.tipo] != null) testCfg.ang = TS_TIPI[testCfg.tipo];
+  testCfg.tipo = b.dataset.v; if (conAng(testCfg.tipo)) testCfg.ang = SALTI[testCfg.tipo].ang;
   tsSaveCfg(); tsRender();
 });
 $("tsLato").addEventListener("click", e => {
@@ -1801,7 +1814,7 @@ function tlReset() {
   tl = { state: "pos", salva: "", buf: [], tVai: 0, angVai: 0, minK: 0, push: false, tPush: 0, cm: 0, fr: [], rec: null, id: null };
   Object.values(tlF).forEach(f => f.reset());
   tlBig.classList.add("hidden"); tlNew.classList.add("hidden"); tlDel.classList.add("hidden");
-  tlRec.classList.toggle("hidden", testCfg.tipo !== "CMJ"); tlRec.disabled = false;
+  tlRec.classList.toggle("hidden", conAng(testCfg.tipo)); tlRec.disabled = false;
 }
 
 // ---------- TEST · registrazione e salvataggio sull'iPad (IndexedDB) ----------
@@ -1853,7 +1866,7 @@ async function tlSave(valida, motivo) {
   const prova = {
     client_id: newId(), ts: new Date().toISOString(), app_versione: BUILD,
     atleta_id: testAthlete?.id ?? null, atleta: testAthlete ? `${testAthlete.cognome} ${testAthlete.nome || ""}`.trim() : "",
-    tipo: testCfg.tipo, ang_obiettivo: testCfg.tipo === "CMJ" ? null : testCfg.ang, lato: testCfg.lato,
+    tipo: testCfg.tipo, ang_obiettivo: conAng(testCfg.tipo) ? testCfg.ang : null, lato: testCfg.lato,
     tibia_cm: pr.tibiaCm ?? null, femore_cm: pr.femoreCm ?? null, arto_cm: artoDi(pr), misura: pr.tibiaCm ? pr.mis?.src || "mano" : "nessuna",
     valida, motivo, ang_partenza: cur.angVai ? Math.round(cur.angVai * 10) / 10 : null,
     contromovimento_deg: cur.cm ? Math.round(cur.cm * 10) / 10 : 0, scartata: false,
@@ -1957,12 +1970,12 @@ function testFrame(lm, t) {
   const now = performance.now();
   if (now - tlFpsT0 >= 1000) { document.getElementById("tlFps").textContent = `${Math.round(tlFpsN * 1000 / (now - tlFpsT0))} fps`; tlFpsN = 0; tlFpsT0 = now; }
 
-  if (testCfg.tipo === "CMJ") {
+  if (!conAng(testCfg.tipo)) {
     if (tl.state === "cmj") {
       if (tl.tVai == null) tl.tVai = t;
       const left = TL_CMJ_REC - (t - tl.tVai);
       tlSet("green", `Registrazione… ${Math.max(0, left).toFixed(1).replace(".", ",")} s`);
-      if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", "Salvata  ·  CMJ registrato"); tlNew.classList.remove("hidden"); }
+      if (left <= 0) { tl.state = "esito"; tlSave(true, null); tlBig.textContent = "Salvata"; tlBig.className = "ok sv"; tlSet("green", `Salvata  ·  ${tipoTxt(testCfg.tipo)}`); tlNew.classList.remove("hidden"); }
     } else if (tl.state === "pos") tlSet("grey", lm ? "Quando è pronto, tocca Registra" : "Atleta non trovato");
     return;
   }
@@ -2009,7 +2022,7 @@ async function testLiveOpen() {
   catch (e) { console.error(e); go.disabled = false; t("Il modello non si è caricato: riprova"); return; }
   tsRender();
   $("tlAth").textContent = testAthlete ? testAthlete.cognome : "";
-  $("tlTipo").textContent = `${tipoTxt(testCfg.tipo, testCfg.ang)} · lato ${testCfg.lato === "DX" ? "destro" : "sinistro"}`;
+  $("tlTipo").textContent = `${tipoTxt(testCfg.tipo, testCfg.ang)} · ${latoTxt(testCfg.tipo, testCfg.lato)}`;
   $("testLive").classList.remove("hidden");
   tlReset(); tlFpsN = 0; tlFpsT0 = performance.now(); tlSavedUi();
   testOn = true; misReset(); tlView.fit();
@@ -2209,7 +2222,7 @@ function taEvents(ana, prova) {
     if (!kOk(ev.stc) || !kOk(ev.att)) ana.warn = "Stacco/atterraggio da controllare (ginocchio piegato)";
   } else ana.warn = "Volo non trovato: segna stacco e atterraggio a mano";
   const lim = ev.stc ?? n;
-  if (prova.tipo === "CMJ") {
+  if (!conAng(prova.tipo)) {
     const hip0 = taMed(hy.slice(0, 3)), dh = hy.map(v => v == null || hip0 == null ? null : Math.abs(v - hip0) * s);
     let i0 = dh.findIndex((v, i) => i < lim && v != null && v > 1);
     if (i0 >= 0) { while (i0 > 0 && (dh[i0 - 1] ?? 0) > 0.3) i0--; ev.ini = i0; }
@@ -2245,7 +2258,7 @@ function taEsito(p) {
   if (!("live_valida" in p)) { p.live_valida = p.valida; p.live_motivo = p.motivo ?? null; }
   let ok = true, mot = null;
   if (a.ev.stc == null || a.ev.att == null) { ok = false; mot = "Volo non trovato nel video"; }
-  else if (p.tipo !== "CMJ") { const c = taCm(a); if (c && c.cm >= 1) { ok = false; mot = `Contromovimento: l'anca scende di ${String(c.cm).replace(".", ",")} cm prima della spinta`; } }
+  else if (conAng(p.tipo)) { const c = taCm(a); if (c && c.cm >= 1) { ok = false; mot = `Contromovimento: l'anca scende di ${String(c.cm).replace(".", ",")} cm prima della spinta`; } }
   p.valida = ok; p.motivo = mot;
 }
 async function taSaveAna(prova) {
@@ -2255,7 +2268,7 @@ async function taSaveAna(prova) {
 const taMis = p => (p.tibia_cm ? `tibia ${cm1(p.tibia_cm)} cm` : "tibia non misurata") + (p.femore_cm ? ` · femore ${cm1(p.femore_cm)} cm` : p.arto_cm ? ` · arto ${cm1(p.arto_cm)} cm` : ""); // misure usate nella prova
 function taHeadRender(prova) {
   const dt = new Date(prova.ts);
-  document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${prova.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + prova.ang_obiettivo + "°"} · lato ${prova.lato === "DX" ? "destro" : "sinistro"}</span></div>` +
+  document.getElementById("taHead").innerHTML = `<div class="who"><b>${esc(prova.atleta)}</b><span>${tipoLungo(prova.tipo, prova.ang_obiettivo)} · ${latoTxt(prova.tipo, prova.lato)}</span></div>` +
     `<div class="meta">${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}<br>${taMis(prova)}</div>`;
 }
 
@@ -2280,7 +2293,7 @@ async function taRenderList(sel) {
     const b = document.createElement("button");
     const h = p.ana?.res?.altezza_cm;
     b.className = "taItem" + (p.client_id === sel ? " on" : "") + (p.scartata ? " scart" : "");
-    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${p.tipo === "CMJ" ? "CMJ" : "SJ " + p.ang_obiettivo + "°"}<small>${p.scartata ? "scartata" : ""}${h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
+    b.innerHTML = `<b>${i + 1}</b><span>${new Date(p.ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${tipoTxt(p.tipo, p.ang_obiettivo)}${unaGamba(p.tipo) ? " " + p.lato.toLowerCase() : ""}<small>${p.scartata ? "scartata" : ""}${h != null ? (p.scartata ? " · " : "") + String(h).replace(".", ",") + " cm" : ""}</small></span>`;
     b.addEventListener("click", () => taLoad(p.client_id));
     box.appendChild(b);
   });
@@ -2393,7 +2406,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
     footFix(P, RI.get(r));
     if (floorY != null) { // appoggio (53.0): tallone e punta a terra = pianta parallela al suolo; solo punta a terra = ruota sulle dita; mai sotto il suolo
       const tUp = r.ty != null && gT != null ? (gT - r.ty) * cmx : 99, hUp = r.p?.[4] && gH != null ? (gH - r.p[4][1]) * cmx : 99;
-      for (const [he, to] of [[3, 4], [8, 9]]) {
+      for (const [he, to] of unaGamba(taCur.tipo) ? [[3, 4]] : [[3, 4], [8, 9]]) { // una gamba: l'altro piede resta dov'è, sollevato
         const d = P[to]._d, L = P[to]._L;
         if (tUp < 2.5 && hUp < 2.5 && d) { // pianta a terra: tallone a terra e punta alla stessa lunghezza, parallela al suolo
           P[he][1] = floorY; const h = un([d[0], 0, d[2]]) || [1, 0, 0]; P[to] = [P[he][0] + L * h[0], floorY, P[he][2] + L * h[2]];
@@ -2405,7 +2418,7 @@ function ta3dDraw(out) { // out = {c, W, H, k}: disegna su un altro canvas (PDF)
   };
   // suolo = punto più basso dei piedi nei primi 0,3 s; centro inquadratura = metà gamba all'inizio (fisso)
   const P0 = R.slice(Math.max(0, i0), Math.max(0, i0) + Math.round(0.3 * a.fps)).map(pose).filter(Boolean);
-  floorY = taMed(P0.map(P => Math.max(P[3][1], P[4][1], P[8][1], P[9][1]))) ?? 0.9;
+  floorY = taMed(P0.map(P => Math.max(P[3][1], P[4][1], ...(unaGamba(taCur.tipo) ? [] : [P[8][1], P[9][1]])))) ?? 0.9;
   const cx0 = taMed(P0.map(P => (P[0][0] + P[3][0]) / 2)) ?? 0, cz0 = taMed(P0.map(P => P[0][2])) ?? 0;
   // inquadratura fissa che contiene tutto il salto: dall'anca più alta al suolo
   let top = floorY - 0.9; for (const r of R) { const Pq = pose(r); if (Pq) top = Math.min(top, Pq[0][1], Pq[5][1]); }
@@ -2849,7 +2862,7 @@ async function taPdf() {
   const card = (g, x, y, w, h) => { g.fillStyle = "#18191d"; g.beginPath(); g.roundRect(x, y, w, h, 18); g.fill(); g.strokeStyle = "rgba(255,255,255,.06)"; g.lineWidth = 1.5; g.stroke(); };
   const fit = (g, src, x, y, w, h) => { const k = Math.min(w / src.width, h / src.height), dw = src.width * k, dh = src.height * k; g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); };
   const dt = new Date(p.ts), tS = i => i == null ? "--" : R[i].t.toFixed(3).replace(".", ",") + " s", deg = (i, k) => i == null || R[i][k] == null ? "--" : Math.round(R[i][k]) + "°";
-  const tipo = p.tipo === "CMJ" ? "Countermovement jump" : "Squat jump · partenza " + p.ang_obiettivo + "°";
+  const tipo = tipoLungo(p.tipo, p.ang_obiettivo);
   // fotogrammi della sequenza: inizio, stacco, picco del volo, atterraggio, fine ammortizzazione
   const peak = ev.stc != null && ev.att != null ? Math.round((ev.stc + ev.att) / 2) : null;
   const seq = [["Inizio", ev.ini], ["Stacco", ev.stc], ["Volo", peak], ["Atterraggio", ev.att], ["Fine ammort.", ev.amm]].filter(s => s[1] != null);
@@ -2892,9 +2905,9 @@ async function taPdf() {
   const section = (g, title, sub, y) => { txt(g, title, M, y, 26, INK, 750); if (sub) { font(g, 26, 750); txt(g, sub, M + g.measureText(title).width + 16, y, 16, SUB); } };
   // pagina 1
   const [c1, g1] = white(); top(g1, 1);
-  caps(g1, `Report salto · ${p.tipo === "CMJ" ? "CMJ" : "Squat jump " + p.ang_obiettivo + "°"}`, M, 140, 16, RED);
+  caps(g1, `Report salto · ${conAng(p.tipo) ? `Squat jump ${p.ang_obiettivo}°` : SALTI[p.tipo].nome}`, M, 140, 16, RED);
   txt(g1, p.atleta || "Atleta", M, 206, 62, INK, 800);
-  txt(g1, `Lato ${p.lato === "DX" ? "destro" : "sinistro"}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
+  txt(g1, `${latoTxt(p.tipo, p.lato).replace(/^./, c => c.toUpperCase())}  ·  ${dt.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })}, ${dt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}  ·  ${taMis(p).replace(" · ", "  ·  ")}`, M, 248, 20, MUT);
   // numeri: altezza grande in scuro + 4 schede chiare
   const ky = 288, kh = 250, bw = 440;
   tile(g1, M, ky, bw, kh, 22);

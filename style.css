@@ -50,6 +50,7 @@ h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .seg { display: flex; gap: 4px; padding: 4px; border-radius: 17px; background: var(--s1); }
 .seg button { flex: 1; min-height: 52px; border-radius: 13px; font-size: 17px; font-weight: 600; color: var(--t2); }
 .seg button.on { background: var(--red); color: #fff; }
+#tsTipo { display: grid; grid-template-columns: repeat(3, 1fr); }
 .ava { position: relative; display: grid; place-items: center; width: 54px; height: 54px; flex: none; border-radius: 50%; overflow: hidden; background: var(--s4); color: #fff; font-size: 20px; font-weight: 650; }
 .ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ring { width: 44px; height: 44px; transform: rotate(-90deg); flex: none; fill: none; stroke-width: 4; stroke: rgba(255,255,255,.16); }
